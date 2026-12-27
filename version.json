@@ -1,7 +1,7 @@
 {
-  "versionCode": 7,
-  "versionName": "2.5.0",
-  "file": "pureflow-2.5.0.apk",
-  "sha256": "ddb9dff226657bcde44c3113204ad853603fb095cebe18275052396fe85fa4f1",
+  "versionCode": 8,
+  "versionName": "2.5.1",
+  "file": "pureflow-2.5.1.apk",
+  "sha256": "a2a3171a882b15e4c1eb7d7613c9893e580d50752d039719b2a532f3862dac05",
   "notes": "Messages between users, with read ticks and notifications"
 }
