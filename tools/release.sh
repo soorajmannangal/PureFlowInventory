@@ -25,8 +25,8 @@ else
     git -C "$work" checkout -q --orphan releases-first
     git -C "$work" rm -rfq .
 fi
-# Phones that were offered an earlier version still ask for its file, so the last three stay.
-ls "${work:?}"/pureflow-*.apk 2>/dev/null | sort -V | head -n -3 | xargs -r rm -f
+# Phones that were offered an earlier version still ask for its file, so the last ten stay.
+ls "${work:?}"/pureflow-*.apk 2>/dev/null | sort -V | head -n -10 | xargs -r rm -f
 cp "$out/app-release.apk" "$work/pureflow-$name.apk"
 cp "$out/app-release.apk" "$work/PureFlow.apk" # a link that stays the same, for new phones
 python3 - "$work" "$code" "$name" "$notes" <<'PY'
