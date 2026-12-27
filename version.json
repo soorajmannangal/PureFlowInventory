@@ -1,0 +1,7 @@
+{
+  "versionCode": 1,
+  "versionName": "2.0.0",
+  "file": "pureflow-2.0.0.apk",
+  "sha256": "2e4b9d19a28a0685fc805c9ff03b995de1dd0954fc4ae6ae9d2c77e9cb9ea6c9",
+  "notes": "First Android version: service requests, invoices, stock and service reminders."
+}
