@@ -1,0 +1,190 @@
+package com.pureflow.app
+
+import android.graphics.Bitmap
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.runtime.*
+import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.test.*
+import androidx.compose.ui.test.junit4.v2.createComposeRule
+import com.pureflow.app.ui.*
+import com.pureflow.core.*
+import java.io.File
+import java.time.LocalDate
+import kotlin.test.*
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.GraphicsMode
+
+/** Drives the real screens against in-memory data. Pictures go to app/build/screens. */
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+class ScreensTest {
+    @get:Rule val rule = createComposeRule()
+    private val at = nowIso()
+    private val today = LocalDate.now()
+    private var db by mutableStateOf(Db(emptyMap()))
+    private var updateTaps = 0
+    private var lastError: String? = null
+
+    init {
+        db = Db(listOf(
+            Folders.users.write(User("sooraj", "Sooraj", Role.OWNER, password = PasswordHash("", 1, ""))),
+            Folders.users.write(User("kiran", "Kiran", Role.TECHNICIAN, technicianId = "t1", password = PasswordHash("", 1, ""))),
+            Folders.technicians.write(Technician("t1", "Kiran", "9847000001")),
+            Folders.technicians.write(Technician("t2", "Arjun", "9847000002")),
+            Folders.brands.write(Brand("b1", "Aqua Guard")), Folders.brands.write(Brand("b2", "Kelvinator")),
+            Folders.models.write(Model("m1", "b1", "Purit")), Folders.models.write(Model("m2", "b2", "Aura")),
+            Folders.workTypes.write(WorkType("w1", "Service")), Folders.workTypes.write(WorkType("w2", "Replacement")),
+            Folders.parts.write(Part("p1", "Carbon Filter")), Folders.parts.write(Part("p2", "Sediment Filter")),
+            Folders.customers.write(Customer("c1", "Asha Nair", "9847012345", "12 Beach Road, Calicut")),
+        ).toMap())
+        apply(AdjustStock("s1", "sooraj", at, "p1", 10, "Opening stock"))
+        apply(AdjustStock("s2", "sooraj", at, "p2", 3, "Opening stock"))
+        apply(CreateRequest("r1", "sooraj", at, "c1", null, "b1", "m1", "Water leaking from the tap", true, "$today", "t1"))
+        apply(CreateRequest("r2", "sooraj", at, null, NewCustomer("Ravi Menon", "9895011111", "Mavoor Road"), "b2", "m2", "Yearly service", false, "$today", "t2"))
+        apply(CreateInvoice("i1", "sooraj", at, "c1", null, null, "t2", "${today.minusMonths(6)}", "${today.plusDays(5)}",
+            listOf(InvoiceLine("w2", "p1", 1, 125_000), InvoiceLine("w1", amountPaise = 30_050)), "Paid in cash"))
+    }
+
+    private fun apply(op: Op) { db = db.with(op.apply(db)) }
+
+    private fun show(username: String, start: String = "home", pending: List<Op> = emptyList(), offline: Boolean = false, update: UpdateState? = null) = rule.setContent {
+        PureFlowTheme { CompositionLocalProvider(LocalInlineDialogs provides true) {
+            MainScreen(
+                Session(SyncState(db, true, pending, emptyList(), offline = offline), db.users.getValue(username), false, "o/data",
+                    { op, done -> try { apply(op); lastError = null; done() } catch (e: RuleException) { lastError = e.message } },
+                    {}, {}, {}, { _, _, _ -> }, "2.0.0", update, { updateTaps++ }, {}),
+                remember { SnackbarHostState() }, start,
+            )
+        } }
+    }
+
+    private fun shot(name: String) {
+        rule.waitForIdle()
+        val file = File("build/screens/$name.png").also { it.parentFile!!.mkdirs() }
+        file.outputStream().use { rule.onAllNodes(isRoot()).onLast().captureToImage().asAndroidBitmap().compress(Bitmap.CompressFormat.PNG, 100, it) }
+    }
+
+    private fun tap(text: String) {
+        val node = rule.onAllNodes(hasText(text) and hasClickAction()).onLast()
+        try { node.performScrollTo() } catch (e: AssertionError) { /* already on a screen that does not scroll */ }
+        node.performClick()
+        rule.waitForIdle()
+    }
+
+    private fun type(label: String, text: String) { rule.onNode(hasSetTextAction() and hasText(label)).performTextInput(text); rule.waitForIdle() }
+
+    @Test fun `request to invoice, tapped through`() {
+        show("sooraj")
+        shot("home")
+        tap("New request")
+        type("Mobile number", "9000012345"); type("Name", "Latha")
+        tap("Brand"); tap("Aqua Guard"); tap("Model"); tap("Purit")
+        type("Problem", "No water flow")
+        shot("new-request")
+        tap("Save request")
+        assertNull(lastError)
+        val r = db.requests.values.single { it.details == "No water flow" }
+        assertEquals("Latha", db.customers.getValue(r.customerId).name)
+
+        tap("Requests"); shot("requests")
+        rule.onNodeWithText("Latha").performClick(); rule.waitForIdle()
+        shot("request")
+        tap("Create invoice")
+        tap("Technician"); tap("Arjun")
+        tap("Add item")
+        tap("Work type"); tap("Replacement"); tap("Part"); tap("Carbon Filter (9 left)")
+        rule.onNode(hasSetTextAction() and hasText("Quantity")).performTextReplacement("20"); rule.waitForIdle()
+        rule.onNodeWithText("Only 9 left").assertExists()
+        rule.onNode(hasSetTextAction() and hasText("Quantity")).performTextReplacement("2")
+        type("Amount for this item (₹)", "450.50")
+        shot("add-item")
+        tap("Add"); shot("new-invoice")
+        tap("Save invoice")
+        assertNull(lastError)
+        val i = db.invoices.values.single { it.requestId == r.id }
+        assertEquals(45_050, i.totalPaise); assertEquals(2, i.number); assertEquals(7, db.stock("p1"))
+        assertEquals(RequestStatus.RESOLVED, db.requests.getValue(r.id).status)
+        tap("Open invoice"); shot("invoice")
+    }
+
+    @Test fun `removing an item frees its stock`() {
+        show("sooraj", "requests"); rule.onNodeWithText("Asha Nair").performClick(); rule.waitForIdle(); tap("Create invoice")
+        fun add() {
+            tap("Add item"); tap("Work type"); tap("Replacement"); tap("Part"); tap("Sediment Filter (3 left)")
+            rule.onNode(hasSetTextAction() and hasText("Quantity")).performTextReplacement("3"); type("Amount for this item (₹)", "10"); tap("Add")
+        }
+        add()
+        rule.onNodeWithContentDescription("Remove Sediment Filter × 3").performClick()
+        add()
+        rule.onNodeWithContentDescription("Remove Sediment Filter × 3").assertExists()
+    }
+
+    @Test fun `technician sees only their own work`() {
+        show("kiran")
+        shot("technician-home")
+        rule.onNodeWithText("New invoice").assertDoesNotExist()
+        tap("Requests")
+        rule.onNodeWithText("Asha Nair").assertExists(); rule.onNodeWithText("Ravi Menon").assertDoesNotExist()
+        tap("Invoices"); rule.onNodeWithText("Total sales").assertDoesNotExist()
+        tap("Stock"); rule.onNodeWithText("New part").assertDoesNotExist()
+        tap("More")
+        for (hidden in listOf("Customers", "Brands", "Stock movements", "Set up a staff phone")) rule.onNodeWithText(hidden).assertDoesNotExist()
+    }
+
+    @Test fun `stock add, remove and refuse`() {
+        show("sooraj", "stock"); shot("stock")
+        rule.onNodeWithText("Sediment Filter").performClick(); rule.waitForIdle()
+        tap("Remove stock"); type("Quantity", "4"); tap("Save")
+        assertContains(lastError!!, "Only 3"); assertEquals(3, db.stock("p2"))
+        tap("Cancel"); tap("Add stock"); type("Quantity", "7"); tap("Save")
+        assertEquals(10, db.stock("p2")); shot("part")
+    }
+
+    @Test fun `lists, sales and customer pages open`() {
+        show("sooraj", "more"); shot("more")
+        tap("Models"); tap("New model"); tap("Brand"); tap("Kelvinator"); type("Name", "Aqua"); tap("Save")
+        assertEquals("b2", db.models.values.single { it.name == "Aqua" }.brandId)
+        rule.onNodeWithContentDescription("Back").performClick(); rule.waitForIdle()
+        tap("Customers"); rule.onNodeWithText("Asha Nair").performClick(); rule.waitForIdle(); shot("customer")
+    }
+
+    @Test fun `update is offered on the home screen`() {
+        show("kiran", update = UpdateState(Release(2, "2.0.1", "x.apk", "", "Faster invoices")))
+        shot("update"); tap("Update"); assertEquals(1, updateTaps)
+    }
+
+    @Test fun `offline notice`() {
+        show("sooraj", pending = listOf(AdjustStock("x", "sooraj", at, "p1", 1)), offline = true)
+        rule.onNodeWithText("Offline. You are seeing the last synced data. 1 save is waiting to sync.").assertExists()
+        shot("offline")
+    }
+
+    @Test fun `setup code for a staff phone`() {
+        show("sooraj", "setup-code")
+        tap("Person"); tap("Kiran (Technician)"); type("Their GitHub key", "github_pat_example")
+        rule.onNodeWithContentDescription("Setup code for Kiran").assertExists(); shot("setup-code")
+    }
+
+    @Test fun `first start and password screens`() {
+        var step by mutableStateOf(0)
+        var chosen: String? = null
+        rule.setContent { PureFlowTheme {
+            val bar = remember { SnackbarHostState() }
+            when (step) {
+                0 -> SetupScreen(bar, false, {}, {}, { _, _, _ -> })
+                1 -> ChoosePasswordScreen(bar, db.users.getValue("kiran"), false) { chosen = it }
+                else -> SignInScreen(bar, db.users.getValue("kiran"), false, {}, {}) {}
+            }
+        } }
+        shot("setup")
+        step = 1; rule.waitForIdle()
+        type("New password", "filter-2026"); type("Repeat password", "filter-202")
+        rule.onNodeWithText("The passwords do not match").assertExists()
+        rule.onNodeWithText("Save password").assertIsNotEnabled()
+        type("Repeat password", "6"); tap("Save password"); assertEquals("filter-2026", chosen)
+        step = 2; shot("sign-in")
+    }
+}

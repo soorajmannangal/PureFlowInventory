@@ -1,0 +1,114 @@
+package com.pureflow.app.ui
+
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import com.pureflow.core.Passwords
+import com.pureflow.core.SyncState
+import com.pureflow.core.User
+
+@Composable
+private fun Entry(snackbar: SnackbarHostState, title: String, body: String, content: @Composable ColumnScope.() -> Unit) =
+    Scaffold(snackbarHost = { SnackbarHost(snackbar) }) { padding ->
+        Column(
+            Modifier.padding(padding).imePadding().fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Text(title, style = MaterialTheme.typography.headlineMedium, textAlign = TextAlign.Center)
+            Hint(body)
+            content()
+        }
+    }
+
+@Composable
+fun PasswordField(label: String, value: String, onChange: (String) -> Unit) = OutlinedTextField(
+    value, onChange, Modifier.fillMaxWidth(), label = { Text(label) }, singleLine = true,
+    visualTransformation = PasswordVisualTransformation(),
+    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+)
+
+@Composable
+private fun BigButton(text: String, busy: Boolean, enabled: Boolean = true, onClick: () -> Unit) =
+    Button(onClick, Modifier.fillMaxWidth().heightIn(min = 52.dp), enabled = enabled && !busy) {
+        if (busy) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp) else Text(text)
+    }
+
+@Composable
+private fun CodeEntry(busy: Boolean, onScan: () -> Unit, onCode: (String) -> Unit) {
+    var code by remember { mutableStateOf("") }
+    BigButton("Scan setup code", busy, onClick = onScan)
+    OutlinedTextField(code, { code = it }, Modifier.fillMaxWidth(), label = { Text("Or paste the code") }, maxLines = 3)
+    OutlinedButton({ onCode(code) }, Modifier.fillMaxWidth(), enabled = code.isNotBlank() && !busy) { Text("Use pasted code") }
+}
+
+@Composable
+fun SetupScreen(
+    snackbar: SnackbarHostState, busy: Boolean, onScan: () -> Unit, onCode: (String) -> Unit,
+    onKey: (repo: String, username: String, key: String) -> Unit,
+) {
+    var owner by remember { mutableStateOf(false) }
+    var repo by remember { mutableStateOf("soorajmannangal/pureflow-data") }
+    var username by remember { mutableStateOf("") }
+    var key by remember { mutableStateOf("") }
+    Entry(snackbar, "Welcome to PureFlow", if (owner) "Connect the first phone with a GitHub key." else "Use the setup code you were given to connect this phone.") {
+        if (!owner) CodeEntry(busy, onScan, onCode) else {
+            OutlinedTextField(repo, { repo = it }, Modifier.fillMaxWidth(), label = { Text("Data repository") }, singleLine = true)
+            OutlinedTextField(username, { username = it }, Modifier.fillMaxWidth(), label = { Text("Username") }, singleLine = true)
+            PasswordField("GitHub key", key) { key = it }
+            BigButton("Connect", busy, username.isNotBlank() && key.isNotBlank()) { onKey(repo, username, key) }
+        }
+        TextButton({ owner = !owner }) { Text(if (owner) "Use a setup code instead" else "Owner: connect with a GitHub key") }
+    }
+}
+
+@Composable
+fun LoadingScreen(snackbar: SnackbarHostState, sync: SyncState, onRetry: () -> Unit, onScan: () -> Unit, onCode: (String) -> Unit) {
+    val problem = sync.accessProblem ?: if (sync.offline) "PureFlow could not reach GitHub. Check the internet connection." else null
+    if (problem == null || sync.syncing) return Entry(snackbar, "Getting your data", "This is only needed the first time.") { CircularProgressIndicator() }
+    Entry(snackbar, "Not connected", problem) {
+        BigButton("Try again", false, onClick = onRetry)
+        if (sync.accessProblem != null) CodeEntry(false, onScan, onCode)
+    }
+}
+
+@Composable
+fun LockedScreen(snackbar: SnackbarHostState, username: String, onRetry: () -> Unit) =
+    Entry(snackbar, "No access", "The login \"$username\" is not active. Please speak to the owner.") { BigButton("Check again", false, onClick = onRetry) }
+
+@Composable
+fun ChoosePasswordScreen(snackbar: SnackbarHostState, user: User, busy: Boolean, onChoose: (String) -> Unit) {
+    var first by remember { mutableStateOf("") }
+    var second by remember { mutableStateOf("") }
+    Entry(snackbar, "Hello, ${user.name}", "Choose a password with at least ${Passwords.MIN_LENGTH} characters. You will need it to sign in.") {
+        PasswordField("New password", first) { first = it }
+        PasswordField("Repeat password", second) { second = it }
+        val problem = if (first.isEmpty()) null else Passwords.problem(first) ?: "The passwords do not match".takeIf { second.isNotEmpty() && second != first }
+        if (problem != null) Text(problem, color = MaterialTheme.colorScheme.error)
+        BigButton("Save password", busy, first.isNotEmpty() && first == second && problem == null) { onChoose(first) }
+    }
+}
+
+@Composable
+fun SignInScreen(snackbar: SnackbarHostState, user: User, busy: Boolean, onScan: () -> Unit, onCode: (String) -> Unit, onSignIn: (String) -> Unit) {
+    var password by remember { mutableStateOf("") }
+    var newCode by remember { mutableStateOf(false) }
+    Entry(snackbar, "Hello, ${user.name}", "Enter your password to continue.") {
+        PasswordField("Password", password) { password = it }
+        BigButton("Sign in", busy, password.isNotEmpty()) { onSignIn(password) }
+        TextButton({ newCode = !newCode }) { Text("Forgot password or new setup code") }
+        if (newCode) {
+            Hint("Ask the owner to reset your password, then open the app again. If you were given a new setup code, use it here.")
+            CodeEntry(busy, onScan, onCode)
+        }
+    }
+}

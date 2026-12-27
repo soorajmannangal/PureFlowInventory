@@ -1,0 +1,100 @@
+package com.pureflow.core
+
+import kotlinx.serialization.KSerializer
+import kotlinx.serialization.json.Json
+
+val PrettyJson = Json { prettyPrint = true; ignoreUnknownKeys = true; encodeDefaults = true }
+
+/** One folder of the data repository, holding one JSON file per record. */
+class Folder<T>(val dir: String, val serializer: KSerializer<T>, val idOf: (T) -> String) {
+    fun path(id: String) = "$dir/$id.json"
+    fun write(record: T): Pair<String, String> =
+        path(idOf(record)) to PrettyJson.encodeToString(serializer, record) + "\n"
+}
+
+object Folders {
+    val users = Folder("users", User.serializer()) { it.username }
+    val brands = Folder("data/brands", Brand.serializer()) { it.id }
+    val models = Folder("data/models", Model.serializer()) { it.id }
+    val parts = Folder("data/parts", Part.serializer()) { it.id }
+    val technicians = Folder("data/technicians", Technician.serializer()) { it.id }
+    val workTypes = Folder("data/work-types", WorkType.serializer()) { it.id }
+    val customers = Folder("data/customers", Customer.serializer()) { it.id }
+    val requests = Folder("data/requests", ServiceRequest.serializer()) { it.id }
+    val invoices = Folder("data/invoices", Invoice.serializer()) { it.id }
+    val movements = Folder("data/movements", Movement.serializer()) { it.id }
+    const val COUNTERS = "data/counters.json"
+}
+
+/** An immutable view of every file in the data repository. */
+class Db(val files: Map<String, String>) {
+    private val byDir = files.entries.groupBy { it.key.substringBeforeLast('/', "") }
+
+    /** Files that could not be read. Shown to the user, because skipping one could misstate stock. */
+    val unreadable: List<String>
+
+    val users: Map<String, User>
+    val brands: Map<String, Brand>
+    val models: Map<String, Model>
+    val parts: Map<String, Part>
+    val technicians: Map<String, Technician>
+    val workTypes: Map<String, WorkType>
+    val customers: Map<String, Customer>
+    val requests: Map<String, ServiceRequest>
+    val invoices: Map<String, Invoice>
+    val movements: Map<String, Movement>
+    val counters: Counters
+
+    init {
+        val bad = mutableListOf<String>()
+        fun <T> load(folder: Folder<T>): Map<String, T> = buildMap {
+            for ((path, text) in byDir[folder.dir].orEmpty()) {
+                if (!path.endsWith(".json")) continue
+                try {
+                    val record = PrettyJson.decodeFromString(folder.serializer, text)
+                    put(folder.idOf(record), record)
+                } catch (e: IllegalArgumentException) {
+                    bad += path
+                }
+            }
+        }
+        users = load(Folders.users)
+        brands = load(Folders.brands)
+        models = load(Folders.models)
+        parts = load(Folders.parts)
+        technicians = load(Folders.technicians)
+        workTypes = load(Folders.workTypes)
+        customers = load(Folders.customers)
+        requests = load(Folders.requests)
+        invoices = load(Folders.invoices)
+        movements = load(Folders.movements)
+        counters = files[Folders.COUNTERS]?.let {
+            try {
+                PrettyJson.decodeFromString(Counters.serializer(), it)
+            } catch (e: IllegalArgumentException) {
+                bad += Folders.COUNTERS
+                null
+            }
+        } ?: Counters()
+        unreadable = bad
+    }
+
+    private val stockByPart: Map<String, Int> =
+        movements.values.groupingBy { it.partId }.fold(0) { sum, m -> sum + m.qty }
+
+    fun stock(partId: String): Int = stockByPart[partId] ?: 0
+
+    fun customerByPhone(phone: String): Customer? {
+        val key = phoneKey(phone)
+        return if (key.isEmpty()) null else customers.values.firstOrNull { phoneKey(it.phone) == key }
+    }
+
+    /** Never reuses a number, even if the counter file was damaged or restored from an old copy. */
+    val nextInvoiceNumber: Int
+        get() = maxOf(counters.lastInvoice, invoices.values.maxOfOrNull { it.number } ?: 0) + 1
+
+    fun with(changes: Map<String, String>): Db = if (changes.isEmpty()) this else Db(files + changes)
+}
+
+/** The last ten digits, so +91 98470 12345 and 9847012345 are the same customer. */
+fun phoneKey(phone: String): String = phone.filter { it.isDigit() }.takeLast(10)

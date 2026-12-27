@@ -1,0 +1,30 @@
+# PureFlow
+
+Android app for a water-purifier service business: service requests, invoices, spare-part stock and service reminders. It replaces the Windows program, which is kept on the `legacy-windows` branch.
+
+There is no server. The app reads and writes a **private** GitHub repository, one JSON file per record and one commit per save.
+
+- `core/` business rules, roles and GitHub sync. Plain Kotlin, no Android.
+- `app/` the screens (Jetpack Compose).
+- `tools/admin.py` creates users, sets roles and resets passwords.
+- `tools/release.sh` builds the signed APK and publishes it to the `releases` branch, where the app finds updates.
+
+## How saving works
+
+Every save is an operation in `core/.../Ops.kt` that checks its rules against the newest data and returns the files to write. GitHub accepts the commit only if nobody saved in between; otherwise the app fetches the new data, checks the rules again and retries. Stock is always the sum of a part's movements, never a stored number. Saves made offline wait on the phone.
+
+Roles are enforced by the app only. A phone's key can technically read and write the whole data repository, so give each person their own key and delete it when a phone is lost.
+
+## Setting up phones
+
+1. Add the person with `tools/admin.py`, then commit and push the data repository.
+2. On GitHub, create a fine-grained personal access token for the data repository only, with **Contents: Read and write**.
+3. First phone: choose *Owner: connect with a GitHub key*. Other phones: the owner opens *More > Set up a staff phone* and the person scans the code.
+
+## Building
+
+Needs JDK 17 or newer and the Android SDK.
+
+    ./gradlew :core:test :app:testDebugUnitTest :app:assembleDebug
+
+Never commit `keystore.properties`, the keystore, GitHub keys or business data: this repository is public.

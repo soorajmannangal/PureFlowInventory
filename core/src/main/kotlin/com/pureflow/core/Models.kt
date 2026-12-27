@@ -1,0 +1,95 @@
+package com.pureflow.core
+
+import kotlinx.serialization.Serializable
+
+@Serializable
+enum class Role(val label: String) { OWNER("Owner"), OFFICE("Office staff"), TECHNICIAN("Technician") }
+
+@Serializable
+data class PasswordHash(val salt: String, val iterations: Int, val hash: String)
+
+/** Users are defined with tools/admin.py; the app only ever changes [password]. */
+@Serializable
+data class User(
+    val username: String,
+    val name: String,
+    val role: Role,
+    val active: Boolean = true,
+    /** Links a technician's login to their entry in the technician list. */
+    val technicianId: String? = null,
+    /** Null until the person chooses a password, or after a reset. */
+    val password: PasswordHash? = null,
+)
+
+@Serializable data class Brand(val id: String, val name: String, val details: String = "")
+@Serializable data class Model(val id: String, val brandId: String, val name: String, val details: String = "")
+@Serializable data class WorkType(val id: String, val name: String)
+@Serializable data class Part(val id: String, val name: String, val details: String = "", val lowStockAt: Int = 5)
+
+@Serializable
+data class Technician(
+    val id: String, val name: String, val phone: String = "", val details: String = "", val active: Boolean = true,
+)
+
+@Serializable
+data class Customer(val id: String, val name: String, val phone: String, val address: String = "", val email: String = "")
+
+@Serializable
+enum class RequestStatus(val label: String) { PLACED("Open"), RESOLVED("Resolved"), REJECTED("Rejected") }
+
+/** Dates are ISO local dates (2026-12-27); timestamps are ISO instants in UTC. */
+@Serializable
+data class ServiceRequest(
+    val id: String,
+    val customerId: String,
+    val brandId: String,
+    val modelId: String,
+    val details: String,
+    val underWarranty: Boolean,
+    val requestDate: String,
+    val status: RequestStatus = RequestStatus.PLACED,
+    val technicianId: String? = null,
+    val createdBy: String,
+    val createdAt: String,
+    val resolvedAt: String? = null,
+    val rejectReason: String? = null,
+    val invoiceId: String? = null,
+)
+
+/** [amountPaise] is the total for the line; quantity does not multiply it. */
+@Serializable
+data class InvoiceLine(val workTypeId: String, val partId: String? = null, val qty: Int = 0, val amountPaise: Long)
+
+@Serializable
+data class Invoice(
+    val id: String,
+    val number: Int,
+    val date: String,
+    val customerId: String,
+    val requestId: String? = null,
+    val technicianId: String,
+    val nextServiceDate: String,
+    val lines: List<InvoiceLine>,
+    val notes: String = "",
+    val createdBy: String,
+    val createdAt: String,
+    val cancelledAt: String? = null,
+    val cancelReason: String? = null,
+) {
+    val totalPaise: Long get() = lines.sumOf { it.amountPaise }
+    val label: String get() = "INV-" + number.toString().padStart(4, '0')
+}
+
+/** Stock is never stored as a number: it is always the sum of a part's movements. */
+@Serializable
+data class Movement(
+    val id: String,
+    val partId: String,
+    val qty: Int,
+    val reason: String,
+    val by: String,
+    val at: String,
+    val invoiceId: String? = null,
+)
+
+@Serializable data class Counters(val lastInvoice: Int = 0)

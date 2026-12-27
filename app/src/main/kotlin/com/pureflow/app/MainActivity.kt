@@ -1,0 +1,84 @@
+package com.pureflow.app
+
+import android.content.Intent
+import android.net.Uri
+import android.os.Bundle
+import android.provider.Settings
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.activity.viewModels
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
+import com.google.mlkit.vision.barcode.common.Barcode
+import com.google.mlkit.vision.codescanner.GmsBarcodeScannerOptions
+import com.google.mlkit.vision.codescanner.GmsBarcodeScanning
+import com.pureflow.app.ui.*
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+
+class MainActivity : ComponentActivity() {
+    private val vm: AppViewModel by viewModels()
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+        lifecycleScope.launch {
+            // While the app is open, look for other people's saves. Unchanged checks are free on GitHub.
+            repeatOnLifecycle(Lifecycle.State.STARTED) {
+                while (true) { vm.refresh(); delay(30_000) }
+            }
+        }
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.STARTED) {
+                while (true) { vm.checkForUpdate(); delay(60 * 60_000) }
+            }
+        }
+        setContent { PureFlowTheme { Root() } }
+    }
+
+    @androidx.compose.runtime.Composable
+    private fun Root() {
+        val snackbar = remember { SnackbarHostState() }
+        LaunchedEffect(Unit) { vm.messages.collect { snackbar.currentSnackbarData?.dismiss(); launch { snackbar.showSnackbar(it) } } }
+        if (!vm.ready) return
+        val sync = vm.sync
+        val username = vm.username
+        if (sync == null || username == null) return SetupScreen(snackbar, vm.busy, ::scan, vm::setUp, vm::setUpWithKey)
+        val user = sync.db.users[username]
+        when {
+            !sync.loaded -> LoadingScreen(snackbar, sync, vm::refresh, ::scan, vm::setUp)
+            user == null || !user.active -> LockedScreen(snackbar, username, vm::refresh)
+            user.password == null -> ChoosePasswordScreen(snackbar, user, vm.busy) { vm.choosePassword(user, it) }
+            !vm.signedIn -> SignInScreen(snackbar, user, vm.busy, ::scan, vm::setUp) { vm.signIn(user, it) }
+            else -> MainScreen(
+                Session(sync, user, vm.busy, vm.repo, vm::save, vm::dismiss, vm::refresh, vm::signOut,
+                    { now, next, done -> vm.changePassword(user, now, next, done) },
+                    vm.version, vm.update, ::installUpdate, { vm.checkForUpdate(asked = true) }),
+                snackbar,
+            )
+        }
+    }
+
+    private val allowInstalls = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+        if (packageManager.canRequestPackageInstalls()) vm.installUpdate()
+        else vm.say("Allow PureFlow to install apps, then tap Update again")
+    }
+
+    private fun installUpdate() {
+        if (packageManager.canRequestPackageInstalls()) return vm.installUpdate()
+        allowInstalls.launch(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.fromParts("package", packageName, null)))
+    }
+
+    private fun scan() {
+        val options = GmsBarcodeScannerOptions.Builder().setBarcodeFormats(Barcode.FORMAT_QR_CODE).build()
+        GmsBarcodeScanning.getClient(this, options).startScan()
+            .addOnSuccessListener { it.rawValue?.let(vm::setUp) }
+            .addOnFailureListener { vm.say("The scanner is not ready. Try again, or paste the code instead") }
+    }
+}

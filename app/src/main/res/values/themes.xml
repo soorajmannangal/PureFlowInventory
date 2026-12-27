@@ -1,0 +1,4 @@
+<resources>
+    <style name="Theme.PureFlow" parent="android:Theme.Material.Light.NoActionBar" />
+    <color name="launcher">#00658F</color>
+</resources>

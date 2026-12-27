@@ -1,0 +1,300 @@
+package com.pureflow.core
+
+import java.time.Instant
+import java.time.LocalDateTime
+import java.time.ZoneOffset
+import java.time.format.DateTimeFormatter
+import kotlin.random.Random
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
+
+/** A save that breaks a business rule. The message is shown to the user as it is. */
+class RuleException(message: String) : Exception(message)
+
+fun newId(): String =
+    LocalDateTime.now(ZoneOffset.UTC).format(DateTimeFormatter.ofPattern("yyyyMMddHHmmss")) +
+        "-" + Random.nextInt(0x1000000).toString(16).padStart(6, '0')
+
+@Serializable
+data class NewCustomer(val name: String, val phone: String, val address: String = "", val email: String = "")
+
+/**
+ * One save. It is re-applied to the newest data whenever someone else saved first, and it may be
+ * replayed after a lost connection, so applying the same op twice must change nothing.
+ * New records take the op's [id], which is how a replay is recognised.
+ */
+@Serializable
+sealed class Op {
+    abstract val id: String
+    abstract val by: String
+    abstract val at: String
+    abstract val summary: String
+
+    /** Returns the files to write, or an empty map if this op is already in [db]. */
+    protected abstract fun run(db: Db, user: User): Map<String, String>
+
+    fun apply(db: Db): Map<String, String> {
+        val user = db.users[by]?.takeIf { it.active } ?: throw RuleException("Your login is no longer active")
+        return run(db, user).filter { (path, text) -> db.files[path] != text }
+    }
+}
+
+private fun rule(ok: Boolean, message: () -> String) { if (!ok) throw RuleException(message()) }
+private fun User.need(action: Action) = rule(can(action)) { "Your role does not allow this" }
+private fun name(text: String, what: String): String =
+    text.trim().also { rule(it.isNotEmpty()) { "Enter the $what" } }
+private fun <T> unique(all: Collection<T>, id: String, name: String, what: String, idOf: (T) -> String, nameOf: (T) -> String) =
+    rule(all.none { idOf(it) != id && nameOf(it).trim().equals(name, ignoreCase = true) }) { "$what \"$name\" already exists" }
+
+private fun resolveCustomer(db: Db, opId: String, customerId: String?, new: NewCustomer?): Pair<Customer, Map<String, String>> {
+    if (customerId != null) {
+        return (db.customers[customerId] ?: throw RuleException("Customer not found")) to emptyMap()
+    }
+    val n = new ?: throw RuleException("Choose a customer")
+    rule(phoneKey(n.phone).length >= 6) { "Enter the customer's mobile number" }
+    // Someone else may have added the same number in the meantime: use theirs.
+    db.customerByPhone(n.phone)?.let { return it to emptyMap() }
+    val c = Customer(opId, name(n.name, "customer name"), n.phone.trim(), n.address.trim(), n.email.trim())
+    return c to mapOf(Folders.customers.write(c))
+}
+
+@Serializable @SerialName("save-brand")
+data class SaveBrand(override val id: String, override val by: String, override val at: String, val brand: Brand) : Op() {
+    override val summary get() = "Save brand ${brand.name}"
+    override fun run(db: Db, user: User): Map<String, String> {
+        user.need(Action.EDIT_LISTS)
+        val b = brand.copy(name = name(brand.name, "brand name"))
+        unique(db.brands.values, b.id, b.name, "Brand", Brand::id, Brand::name)
+        return mapOf(Folders.brands.write(b))
+    }
+}
+
+@Serializable @SerialName("save-model")
+data class SaveModel(override val id: String, override val by: String, override val at: String, val model: Model) : Op() {
+    override val summary get() = "Save model ${model.name}"
+    override fun run(db: Db, user: User): Map<String, String> {
+        user.need(Action.EDIT_LISTS)
+        rule(model.brandId in db.brands) { "Choose a brand" }
+        val m = model.copy(name = name(model.name, "model name"))
+        unique(db.models.values.filter { it.brandId == m.brandId }, m.id, m.name, "Model", Model::id, Model::name)
+        return mapOf(Folders.models.write(m))
+    }
+}
+
+@Serializable @SerialName("save-technician")
+data class SaveTechnician(override val id: String, override val by: String, override val at: String, val technician: Technician) : Op() {
+    override val summary get() = "Save technician ${technician.name}"
+    override fun run(db: Db, user: User): Map<String, String> {
+        user.need(Action.EDIT_LISTS)
+        val t = technician.copy(name = name(technician.name, "technician's name"))
+        unique(db.technicians.values, t.id, t.name, "Technician", Technician::id, Technician::name)
+        return mapOf(Folders.technicians.write(t))
+    }
+}
+
+@Serializable @SerialName("save-work-type")
+data class SaveWorkType(override val id: String, override val by: String, override val at: String, val workType: WorkType) : Op() {
+    override val summary get() = "Save work type ${workType.name}"
+    override fun run(db: Db, user: User): Map<String, String> {
+        user.need(Action.EDIT_LISTS)
+        val w = workType.copy(name = name(workType.name, "work type"))
+        unique(db.workTypes.values, w.id, w.name, "Work type", WorkType::id, WorkType::name)
+        return mapOf(Folders.workTypes.write(w))
+    }
+}
+
+/** Creates or edits a part. [openingQty] is recorded as a movement, and only for a new part. */
+@Serializable @SerialName("save-part")
+data class SavePart(override val id: String, override val by: String, override val at: String, val part: Part, val openingQty: Int = 0) : Op() {
+    override val summary get() = "Save part ${part.name}"
+    override fun run(db: Db, user: User): Map<String, String> {
+        user.need(Action.EDIT_LISTS)
+        rule(openingQty >= 0) { "Opening quantity cannot be below zero" }
+        rule(part.lowStockAt >= 0) { "Low-stock level cannot be below zero" }
+        val p = part.copy(name = name(part.name, "part name"))
+        unique(db.parts.values, p.id, p.name, "Part", Part::id, Part::name)
+        val opening = Movement(id, p.id, openingQty, "Opening stock", by, at)
+        return mapOf(Folders.parts.write(p)) +
+            if (p.id !in db.parts && openingQty > 0) mapOf(Folders.movements.write(opening)) else emptyMap()
+    }
+}
+
+@Serializable @SerialName("adjust-stock")
+data class AdjustStock(
+    override val id: String, override val by: String, override val at: String,
+    val partId: String, val change: Int, val reason: String = "",
+) : Op() {
+    override val summary get() = "Change stock by $change"
+    override fun run(db: Db, user: User): Map<String, String> {
+        if (id in db.movements) return emptyMap()
+        user.need(Action.CHANGE_STOCK)
+        val part = db.parts[partId] ?: throw RuleException("Part not found")
+        rule(change != 0) { "Enter a quantity to add or remove" }
+        val have = db.stock(partId)
+        rule(have.toLong() + change >= 0) { "Only $have of ${part.name} in stock" }
+        rule(have.toLong() + change <= 1_000_000) { "That quantity is too large" }
+        return mapOf(Folders.movements.write(Movement(id, partId, change, reason.trim().ifEmpty { "Manual change" }, by, at)))
+    }
+}
+
+@Serializable @SerialName("create-request")
+data class CreateRequest(
+    override val id: String, override val by: String, override val at: String,
+    val customerId: String? = null, val newCustomer: NewCustomer? = null,
+    val brandId: String, val modelId: String, val details: String, val underWarranty: Boolean,
+    val requestDate: String, val technicianId: String? = null,
+) : Op() {
+    override val summary get() = "New service request"
+    override fun run(db: Db, user: User): Map<String, String> {
+        if (id in db.requests) return emptyMap()
+        rule(brandId in db.brands) { "Choose a brand" }
+        rule(db.models[modelId]?.brandId == brandId) { "Choose a model" }
+        if (technicianId != null) {
+            user.need(Action.ASSIGN_REQUEST)
+            rule(db.technicians[technicianId]?.active == true) { "That technician is not active" }
+        }
+        val (customer, files) = resolveCustomer(db, id, customerId, newCustomer)
+        // A technician's own request is their job; the office can reassign it.
+        val assignee = technicianId ?: user.technicianId.takeIf { user.role == Role.TECHNICIAN }
+        return files + Folders.requests.write(
+            ServiceRequest(id, customer.id, brandId, modelId, details.trim(), underWarranty, requestDate,
+                technicianId = assignee, createdBy = by, createdAt = at),
+        )
+    }
+}
+
+private fun openRequest(db: Db, id: String): ServiceRequest {
+    val r = db.requests[id] ?: throw RuleException("Request not found")
+    rule(r.status == RequestStatus.PLACED) { "This request is already ${r.status.label.lowercase()}" }
+    return r
+}
+
+@Serializable @SerialName("assign-request")
+data class AssignRequest(
+    override val id: String, override val by: String, override val at: String,
+    val requestId: String, val technicianId: String,
+) : Op() {
+    override val summary get() = "Assign request"
+    override fun run(db: Db, user: User): Map<String, String> {
+        user.need(Action.ASSIGN_REQUEST)
+        rule(db.technicians[technicianId]?.active == true) { "That technician is not active" }
+        return mapOf(Folders.requests.write(openRequest(db, requestId).copy(technicianId = technicianId)))
+    }
+}
+
+@Serializable @SerialName("reject-request")
+data class RejectRequest(
+    override val id: String, override val by: String, override val at: String,
+    val requestId: String, val reason: String,
+) : Op() {
+    override val summary get() = "Reject request"
+    override fun run(db: Db, user: User): Map<String, String> {
+        db.requests[requestId]?.let { if (it.status == RequestStatus.REJECTED && it.resolvedAt == at) return emptyMap() }
+        user.need(Action.REJECT_REQUEST)
+        val why = name(reason, "reason")
+        return mapOf(Folders.requests.write(
+            openRequest(db, requestId).copy(status = RequestStatus.REJECTED, rejectReason = why, resolvedAt = at),
+        ))
+    }
+}
+
+@Serializable @SerialName("create-invoice")
+data class CreateInvoice(
+    override val id: String, override val by: String, override val at: String,
+    val customerId: String? = null, val newCustomer: NewCustomer? = null,
+    val requestId: String? = null, val technicianId: String,
+    val date: String, val nextServiceDate: String,
+    val lines: List<InvoiceLine>, val notes: String = "",
+) : Op() {
+    override val summary get() = "New invoice"
+    override fun run(db: Db, user: User): Map<String, String> {
+        if (id in db.invoices) return emptyMap()
+        val request = requestId?.let { openRequest(db, it) }
+        rule(user.can(Action.INVOICE_ANYONE) || (request != null && user.canInvoice(request))) {
+            "You can only invoice jobs assigned to you"
+        }
+        rule(user.can(Action.INVOICE_ANYONE) || technicianId == user.technicianId) { "You can only invoice your own work" }
+        rule(technicianId in db.technicians) { "Choose a technician" }
+        rule(nextServiceDate >= date) { "The next service date is before the invoice date" }
+        rule(lines.isNotEmpty()) { "Add at least one item" }
+        for (line in lines) {
+            rule(line.workTypeId in db.workTypes) { "Choose a work type for every item" }
+            rule(line.amountPaise >= 0) { "Amounts cannot be below zero" }
+            if (line.partId != null) {
+                rule(line.partId in db.parts) { "Part not found" }
+                rule(line.qty > 0) { "Enter a quantity for every part" }
+            }
+        }
+        val used = lines.filter { it.partId != null }.groupBy { it.partId!! }.mapValues { (_, l) -> l.sumOf { it.qty.toLong() } }
+        for ((partId, qty) in used) {
+            val have = db.stock(partId)
+            rule(qty <= have) { "Only $have of ${db.parts.getValue(partId).name} left in stock" }
+        }
+        val (customer, files) = resolveCustomer(db, id, customerId ?: request?.customerId, newCustomer)
+        rule(request == null || request.customerId == customer.id) { "That request belongs to another customer" }
+
+        val number = db.nextInvoiceNumber
+        val invoice = Invoice(id, number, date, customer.id, requestId, technicianId, nextServiceDate,
+            lines.map { if (it.partId == null) it.copy(qty = 0) else it }, notes.trim(), by, at)
+        return buildMap {
+            putAll(files)
+            this += Folders.invoices.write(invoice)
+            put(Folders.COUNTERS, PrettyJson.encodeToString(Counters.serializer(), Counters(number)) + "\n")
+            for ((partId, qty) in used) {
+                this += Folders.movements.write(
+                    Movement("$id-$partId", partId, -qty.toInt(), "Used on ${invoice.label}", by, at, id),
+                )
+            }
+            if (request != null) {
+                this += Folders.requests.write(
+                    request.copy(status = RequestStatus.RESOLVED, resolvedAt = at, invoiceId = id, technicianId = technicianId),
+                )
+            }
+        }
+    }
+}
+
+/** Keeps the invoice on record, returns its parts to stock and reopens its request. */
+@Serializable @SerialName("cancel-invoice")
+data class CancelInvoice(
+    override val id: String, override val by: String, override val at: String,
+    val invoiceId: String, val reason: String,
+) : Op() {
+    override val summary get() = "Cancel invoice"
+    override fun run(db: Db, user: User): Map<String, String> {
+        val invoice = db.invoices[invoiceId] ?: throw RuleException("Invoice not found")
+        if (invoice.cancelledAt == at) return emptyMap()
+        user.need(Action.CANCEL_INVOICE)
+        rule(invoice.cancelledAt == null) { "This invoice is already cancelled" }
+        val why = name(reason, "reason")
+        return buildMap {
+            this += Folders.invoices.write(invoice.copy(cancelledAt = at, cancelReason = why))
+            for (m in db.movements.values.filter { it.invoiceId == invoiceId }) {
+                this += Folders.movements.write(
+                    Movement("$id-${m.partId}", m.partId, -m.qty, "Returned from ${invoice.label}", by, at, invoiceId),
+                )
+            }
+            invoice.requestId?.let { db.requests[it] }?.let {
+                this += Folders.requests.write(it.copy(status = RequestStatus.PLACED, resolvedAt = null, invoiceId = null))
+            }
+        }
+    }
+}
+
+/** The app checks the current password first; [previous] guards against a reset that happened meanwhile. */
+@Serializable @SerialName("change-password")
+data class ChangePassword(
+    override val id: String, override val by: String, override val at: String,
+    val previous: PasswordHash?, val next: PasswordHash,
+) : Op() {
+    override val summary get() = "Change password"
+    override fun run(db: Db, user: User): Map<String, String> {
+        if (user.password == next) return emptyMap()
+        rule(user.password == previous) { "Your password was changed somewhere else. Sign in again" }
+        return mapOf(Folders.users.write(user.copy(password = next)))
+    }
+}
+
+fun nowIso(): String = Instant.now().toString()
+
+private operator fun MutableMap<String, String>.plusAssign(file: Pair<String, String>) { put(file.first, file.second) }
