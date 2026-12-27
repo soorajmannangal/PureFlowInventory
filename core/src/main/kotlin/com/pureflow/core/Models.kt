@@ -25,6 +25,35 @@ data class User(
     val technicianId: String? = null,
     /** Null until the person chooses a password, or after a reset. */
     val password: PasswordHash? = null,
+    /**
+     * The engineering admin, who runs the app itself. Stored as an owner with this mark, so that
+     * phones on an older version can still read the user.
+     */
+    val admin: Boolean = false,
+) {
+    val title: String get() = if (admin) "Engineering admin" else role.label
+}
+
+/** Settings of the whole shop. After a reset, saves made before [resetAt] are refused. */
+@Serializable
+data class AppSettings(val testMode: Boolean = false, val resetId: String? = null, val resetAt: String? = null)
+
+/** Where the app stopped working. Holds code positions only, never business data. */
+@Serializable data class Crash(val at: String, val version: String, val where: String)
+
+/** One phone, as it last reported itself. Phones report once a day, and after a crash or an update. */
+@Serializable
+data class Device(
+    val id: String,
+    val username: String,
+    val version: String,
+    val versionCode: Int,
+    val model: String,
+    val android: String,
+    val lastSeen: String,
+    val syncMs: Long? = null,
+    /** Newest first. */
+    val crashes: List<Crash> = emptyList(),
 )
 
 @Serializable

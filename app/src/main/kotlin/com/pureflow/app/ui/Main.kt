@@ -11,16 +11,22 @@ import androidx.compose.ui.unit.dp
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.compose.*
 import com.pureflow.app.R
+import com.pureflow.core.User
 
 private enum class Tab(val route: String, val label: String, @DrawableRes val icon: Int) {
     HOME("home", "Home", R.drawable.ic_home), REQUESTS("requests", "Requests", R.drawable.ic_build),
     INVOICES("invoices", "Invoices", R.drawable.ic_receipt_long), STOCK("stock", "Stock", R.drawable.ic_inventory_2),
+    USERS("users", "Users", R.drawable.ic_groups), ACTIVITY("activity", "Activity", R.drawable.ic_history),
     MORE("more", "More", R.drawable.ic_grid_view),
 }
+
+private fun tabsFor(user: User) =
+    if (user.admin) listOf(Tab.HOME, Tab.USERS, Tab.ACTIVITY, Tab.MORE) else listOf(Tab.HOME, Tab.REQUESTS, Tab.INVOICES, Tab.STOCK, Tab.MORE)
 
 @Composable
 fun MainScreen(s: Session, snackbar: SnackbarHostState, start: String = Tab.HOME.route) {
     val nav = rememberNavController()
+    val tabs = tabsFor(s.user)
     val route = nav.currentBackStackEntryAsState().value?.destination?.route
     val openTab: (String) -> Unit = {
         nav.navigate(it) {
@@ -28,14 +34,15 @@ fun MainScreen(s: Session, snackbar: SnackbarHostState, start: String = Tab.HOME
             launchSingleTop = true; restoreState = true
         }
     }
-    val go: (String) -> Unit = { to -> if (Tab.entries.any { it.route == to }) openTab(to) else nav.navigate(to) { launchSingleTop = true } }
+    val go: (String) -> Unit = { to -> if (tabs.any { it.route == to }) openTab(to) else nav.navigate(to) { launchSingleTop = true } }
     val back: () -> Unit = { nav.popBackStack() }
-    val tabs = Tab.entries.map { it.route }
+    // The same page is a tab for some roles, and opens from More for others.
+    fun backUnless(tab: Tab) = back.takeIf { tab !in tabs }
     Scaffold(
         snackbarHost = { SnackbarHost(snackbar) },
         bottomBar = {
-            if (route in tabs) NavigationBar(containerColor = MaterialTheme.colorScheme.surfaceContainerLowest) {
-                for (tab in Tab.entries) NavigationBarItem(
+            if (tabs.any { it.route == route }) NavigationBar(containerColor = MaterialTheme.colorScheme.surfaceContainerLowest) {
+                for (tab in tabs) NavigationBarItem(
                     selected = route == tab.route,
                     onClick = { openTab(tab.route) },
                     icon = { Ic(tab.icon) },
@@ -48,10 +55,10 @@ fun MainScreen(s: Session, snackbar: SnackbarHostState, start: String = Tab.HOME
         NavHost(nav, start, Modifier.padding(padding).consumeWindowInsets(padding)) {
             composable("home") { HomeScreen(s, go) }
             composable("due") { DueScreen(s, go, back) }
-            composable("requests") { RequestsScreen(s, go) }
+            composable("requests") { RequestsScreen(s, go, backUnless(Tab.REQUESTS)) }
             composable("request/new?customer={customer}") { NewRequestScreen(s, it.arguments?.getString("customer"), back) }
             composable("request/{id}") { RequestScreen(s, it.arguments!!.getString("id")!!, go, back) }
-            composable("invoices") { InvoicesScreen(s, go) }
+            composable("invoices") { InvoicesScreen(s, go, backUnless(Tab.INVOICES)) }
             composable("invoice/new?request={request}&inquiry={inquiry}") {
                 NewInvoiceScreen(s, it.arguments?.getString("request"), it.arguments?.getString("inquiry"), back)
             }
@@ -60,7 +67,7 @@ fun MainScreen(s: Session, snackbar: SnackbarHostState, start: String = Tab.HOME
             composable("inquiry/new") { InquiryFormScreen(s, null, back) }
             composable("inquiry/{id}") { InquiryScreen(s, it.arguments!!.getString("id")!!, go, back) }
             composable("inquiry/{id}/edit") { InquiryFormScreen(s, it.arguments!!.getString("id"), back) }
-            composable("stock") { StockScreen(s, go) }
+            composable("stock") { StockScreen(s, go, backUnless(Tab.STOCK)) }
             composable("part/{id}") { PartScreen(s, it.arguments!!.getString("id")!!, back) }
             composable("movements") { MovementsScreen(s, back) }
             composable("more") { MoreScreen(s, go) }
@@ -68,16 +75,22 @@ fun MainScreen(s: Session, snackbar: SnackbarHostState, start: String = Tab.HOME
             composable("customer/{id}") { CustomerScreen(s, it.arguments!!.getString("id")!!, go, back) }
             composable("technicians") { TechniciansScreen(s, go, back) }
             composable("technician/{id}") { TechnicianScreen(s, it.arguments!!.getString("id")!!, go, back) }
+            composable("team") { TeamScreen(s, go, back) }
+            composable("team/{key}") { TeamMemberScreen(s, it.arguments!!.getString("key")!!, go, back) }
+            composable("view-home/{key}") { ViewHomeScreen(s, it.arguments!!.getString("key")!!, go, back) }
             composable("reports") { ReportsScreen(s, back) }
             composable("lists/{kind}") { ListScreen(s, ListKind.valueOf(it.arguments!!.getString("kind")!!), back) }
-            composable("users") { UsersScreen(s, go, back) }
-            composable("user/new?technician={technician}") { entry ->
-                UserFormScreen(s, null, entry.arguments?.getString("technician"), back) { username ->
-                    nav.navigate("setup-code/$username") { popUpTo("user/new?technician={technician}") { inclusive = true } }
+            composable("users") { UsersScreen(s, go, backUnless(Tab.USERS)) }
+            composable("activity") { ActivityScreen(s, backUnless(Tab.ACTIVITY)) }
+            composable("phones") { PhonesScreen(s, back) }
+            composable("reset") { ResetScreen(s, back) }
+            composable("user/new?role={role}&technician={technician}") { entry ->
+                UserFormScreen(s, null, entry.arguments?.getString("role"), entry.arguments?.getString("technician"), back) { username ->
+                    nav.navigate("setup-code/$username") { popUpTo("user/new?role={role}&technician={technician}") { inclusive = true } }
                 }
             }
             composable("user/{username}") { UserScreen(s, it.arguments!!.getString("username")!!, go, back) }
-            composable("user/{username}/edit") { UserFormScreen(s, it.arguments!!.getString("username"), null, back) { back() } }
+            composable("user/{username}/edit") { UserFormScreen(s, it.arguments!!.getString("username"), null, null, back) { back() } }
             composable("profile/{username}") { ProfileScreen(s, it.arguments!!.getString("username")!!, go, back) }
             composable("profile/{username}/edit") { ProfileFormScreen(s, it.arguments!!.getString("username")!!, back) }
             composable("profile/{username}/id") { IdCardFormScreen(s, it.arguments!!.getString("username")!!, back) }
@@ -93,11 +106,11 @@ fun MainScreen(s: Session, snackbar: SnackbarHostState, start: String = Tab.HOME
 fun SyncBanner(s: Session) {
     val state = s.sync
     @Composable
-    fun notice(text: String, bad: Boolean, action: String? = null, onAction: () -> Unit = {}) {
+    fun notice(text: String, bad: Boolean, action: String? = null, icon: Int = if (bad) R.drawable.ic_warning else R.drawable.ic_cloud_off, onAction: () -> Unit = {}) {
         val tone = if (bad) Tone.BAD else Tone.WARN
         Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp), color = tone.soft(), contentColor = tone.strong()) {
             Row(Modifier.padding(start = 14.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Ic(if (bad) R.drawable.ic_warning else R.drawable.ic_cloud_off, 20.dp)
+                Ic(icon, 20.dp)
                 Text(text, Modifier.weight(1f).padding(vertical = 12.dp), style = MaterialTheme.typography.bodyMedium)
                 if (action != null) TextButton(onAction, colors = ButtonDefaults.textButtonColors(contentColor = tone.strong())) { Text(action) }
             }
@@ -105,10 +118,11 @@ fun SyncBanner(s: Session) {
     }
     val waiting = state.pending.size.let { if (it == 0) "" else if (it == 1) " 1 save is waiting to sync." else " $it saves are waiting to sync." }
     when {
-        state.accessProblem != null -> notice(state.accessProblem!! + "." + waiting, true, "Retry", s.refresh)
-        state.offline -> notice("Offline. You are seeing the last synced data.$waiting", false, "Retry", s.refresh)
-        waiting.isNotEmpty() && !state.syncing -> notice(waiting.trim(), false, "Sync now", s.refresh)
+        state.accessProblem != null -> notice(state.accessProblem!! + "." + waiting, true, "Retry", onAction = s.refresh)
+        state.offline -> notice("Offline. You are seeing the last synced data.$waiting", false, "Retry", onAction = s.refresh)
+        waiting.isNotEmpty() && !state.syncing -> notice(waiting.trim(), false, "Sync now", onAction = s.refresh)
     }
+    if (s.db.settings.testMode && !s.user.admin) notice("Test mode. What you enter now will be cleared before the shop goes live.", false, icon = R.drawable.ic_science)
     for (r in state.rejected) notice("Not saved: ${r.op.summary} (${time(r.op.at)}). ${r.reason}.", true, "OK") { s.dismiss(r.op.id) }
     if (s.db.unreadable.isNotEmpty()) {
         notice("${s.db.unreadable.size} damaged file(s) in the data repository were skipped, so stock and totals may be wrong. Tell the owner.", true)

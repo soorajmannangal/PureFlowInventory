@@ -1,23 +1,28 @@
 package com.pureflow.app.ui
 
+import android.content.Context
+import android.content.Intent
 import android.graphics.Bitmap
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.layout.aspectRatio
-import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.google.zxing.BarcodeFormat
 import com.google.zxing.qrcode.QRCodeWriter
 import com.pureflow.app.R
-import com.pureflow.core.Action
+import com.pureflow.core.*
 
 private fun qr(text: String): ImageBitmap {
     val m = QRCodeWriter().encode(text, BarcodeFormat.QR_CODE, 0, 0)
@@ -27,38 +32,74 @@ private fun qr(text: String): ImageBitmap {
 
 private const val NEW_KEY_PAGE = "https://github.com/settings/personal-access-tokens/new?name=PureFlow&expires_in=366&contents=write"
 
-private enum class KeyChoice(val label: String) { SHARED("Use this phone's key"), OWN("Give them their own key") }
+private enum class Way(val label: String) { SEND("Send to them"), SCAN("They are here") }
 
-/** Shows the code that connects one person's phone. The code holds a GitHub key, so it is only ever on the screen. */
+private fun Context.sendSetup(u: User, code: String) {
+    val text = """
+        |Hello ${u.name}, here is your PureFlow setup.
+        |
+        |1. Install the app: $DOWNLOAD_LINK
+        |2. Copy this whole message.
+        |3. Open PureFlow and tap "Paste setup code".
+        |4. Choose your own password.
+        |
+        |This code is only for you. Please do not forward it.
+        |
+        |$code
+    """.trimMargin()
+    startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text), "Send setup to ${u.name}"))
+}
+
+/** Connects one person's phone: by a message they paste, or a code they scan. Both hold a GitHub key. */
 @Composable
 fun SetupCodeScreen(s: Session, username: String, back: () -> Unit) {
-    val u = s.db.users[username]
-    var choice by remember { mutableStateOf(KeyChoice.SHARED) }
+    val u = s.db.users[username]?.takeIf { s.user.canSee(it) }
+    var way by remember { mutableStateOf(Way.SEND) }
+    var ownKey by remember { mutableStateOf(false) }
     var key by remember { mutableStateOf("") }
     val context = LocalContext.current
     NoScreenshots()
     Page("Set up phone", back, u?.name) { padding ->
         PageColumn(padding) {
             if (!s.can(Action.MANAGE_USERS) || u == null || !u.active) return@PageColumn Hint("Only an owner can set up a phone, and only for an active user.")
-            Choices(KeyChoice.entries, choice, { it.label }) { choice = it }
-            if (choice == KeyChoice.OWN) Panel("Their own GitHub key") {
-                Hint("A lost phone can then be cut off without affecting anyone else. Only the owner of the GitHub account can make one: choose the pureflow-data repository, then paste the key here.")
-                FilledTonalButton({ context.openLink(NEW_KEY_PAGE) }, Modifier.fillMaxWidth()) { Text("Make a key on GitHub") }
-                PasswordField("GitHub key", key) { key = it }
+            Panel {
+                Item(u.name, "Username ${u.username}", leading = { Avatar(u.name, 52.dp, s.db.profile(username).photo) }, chips = { RoleChip(u) })
             }
-            val code = remember(choice, key, u) {
-                if (choice == KeyChoice.SHARED) s.setupCode(u, null) else key.trim().ifEmpty { null }?.let { s.setupCode(u, it) }
-            }
-            if (code != null) Panel("Scan with ${u.name}'s phone") {
-                Image(remember(code) { qr(code) }, "Setup code for ${u.name}", Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(16.dp)), filterQuality = FilterQuality.None)
-                Item("1. Install PureFlow on their phone", "Use Share the app if they do not have it.", leading = { IconTile(R.drawable.ic_phone_android, size = 36.dp) }, end = { TextButton(s.shareApp) { Text("Share") } })
-                Item("2. Tap Scan setup code", "Point their camera at the code above.", leading = { IconTile(R.drawable.ic_qr_code_scanner, size = 36.dp) })
-                Item("3. They choose a password", "Only they know it. You can reset it later.", leading = { IconTile(R.drawable.ic_key, size = 36.dp) })
+            Choices(Way.entries, way, { it.label }) { way = it }
+            val code = remember(way, ownKey, key, u) { if (ownKey && key.isBlank()) null else s.setupCode(u, key.trim().takeIf { ownKey }, way == Way.SEND) }
+            if (way == Way.SEND) Panel("Send the setup message") {
+                Step(1, "Tap the button and choose WhatsApp or SMS", "The message has the app link and their code.")
+                Step(2, "They install PureFlow and copy the message", "")
+                Step(3, "They tap Paste setup code and choose a password", "Only they know the password. You can reset it later.")
+                Button({ code?.let { context.sendSetup(u, it) } }, Modifier.fillMaxWidth().heightIn(min = 52.dp), enabled = code != null) {
+                    Ic(R.drawable.ic_send, 18.dp); Spacer(Modifier.width(8.dp)); Text("Send to ${u.name}")
+                }
+                if (u.role == Role.OWNER) Hint("To open ID cards, an owner has to scan the code on your screen instead.")
+            } else Panel("Scan with ${u.name}'s phone") {
+                if (code != null) Image(remember(code) { qr(code) }, "Setup code for ${u.name}", Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(16.dp)), filterQuality = FilterQuality.None)
+                Step(1, "Install PureFlow on their phone", "", "Share app", s.shareApp)
+                Step(2, "Tap Scan setup code", "Point their camera at the code above.")
+                Step(3, "They choose a password", "Only they know it. You can reset it later.")
             }
             Panel {
-                Item("Keep this code private", "It gives access to the shop's data. Do not send a photo of it to anyone.", leading = { IconTile(R.drawable.ic_shield, Tone.WARN) })
-                if (choice == KeyChoice.SHARED) Hint("Phones that share a key are cut off together. If one is lost, that key has to be replaced on all of them.")
+                Item("Send it only to ${u.name}", "Whoever has this code can open the shop's data.", leading = { IconTile(R.drawable.ic_shield, Tone.WARN) })
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Use a separate GitHub key")
+                        Hint(if (ownKey) "Only the owner of the GitHub account can make one, for the pureflow-data repository." else "Otherwise this phone's key is shared, and a lost phone means replacing it on all of them.")
+                    }
+                    Switch(ownKey, { ownKey = it })
+                }
+                if (ownKey) {
+                    FilledTonalButton({ context.openLink(NEW_KEY_PAGE) }, Modifier.fillMaxWidth()) { Text("Make a key on GitHub") }
+                    PasswordField("GitHub key", key) { key = it }
+                }
             }
         }
     }
 }
+
+@Composable
+private fun Step(n: Int, title: String, detail: String, action: String? = null, onAction: () -> Unit = {}) = Item(title, detail, leading = {
+    Box(Modifier.size(32.dp).background(Tone.WATER.soft(), CircleShape), Alignment.Center) { Text("$n", color = Tone.WATER.strong(), fontWeight = FontWeight.SemiBold) }
+}, end = { if (action != null) TextButton(onAction) { Text(action) } })

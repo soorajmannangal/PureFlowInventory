@@ -33,70 +33,142 @@ fun List<Bar>.toColumns() = map {
     ChartColumn(it.from.format(shortDay), it.paise, "$dates: ${rupees(it.paise)}")
 }
 
+/** Each role starts with its own work. */
 @Composable
-fun HomeScreen(s: Session, go: (String) -> Unit) {
-    val today = LocalDate.now()
-    val open = remember(s.db, s.user) {
-        s.db.requests.values.filter { it.status == RequestStatus.PLACED && s.user.canSee(it) }.sortedBy { it.requestDate + it.id }
-    }
-    val due = remember(s.db, s.user, today) { s.db.servicesDue(today, today.plusDays(14)).filter { s.user.canSee(it) } }
-    val overdue = remember(s.db, s.user, today) { s.db.servicesOverdue(today).count { s.user.canSee(it) } }
-    val low = remember(s.db) { s.db.lowStock() }
+fun HomeScreen(s: Session, go: (String) -> Unit) = when {
+    s.user.admin -> AdminHome(s, go)
+    s.user.role == Role.OWNER -> OwnerHome(s, go)
+    s.user.role == Role.ACCOUNTANT -> AccountantHome(s, go)
+    else -> TechnicianHome(s, go)
+}
+
+/** The shared frame: greeting and [figures] on the header, notices, then the role's own panels. */
+@Composable
+fun HomePage(s: Session, go: (String) -> Unit, figures: List<Pair<String, String>>, content: @Composable ColumnScope.() -> Unit) =
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
-        Hero(s, today, open.size, go)
+        Hero(s, figures, go)
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             UpdateCard(s)
             SyncBanner(s)
-            val quick = listOfNotNull(
-                Shortcut("New request", R.drawable.ic_build, "request/new"),
-                Shortcut("New invoice", R.drawable.ic_receipt_long, "invoice/new").takeIf { s.can(Action.INVOICE_ANYONE) },
-                Shortcut("New inquiry", R.drawable.ic_storefront, "inquiry/new").takeIf { s.can(Action.MANAGE_INQUIRIES) },
-                Shortcut("Customers", R.drawable.ic_groups, "customers").takeIf { s.can(Action.SEE_CUSTOMERS) },
-                Shortcut("Services due", R.drawable.ic_event_repeat, "due"),
-                Shortcut("Users", R.drawable.ic_person_add, "users").takeIf { s.can(Action.MANAGE_USERS) },
-            )
-            for (row in quick.chunked(3)) Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                for (q in row) Quick(q.text, q.icon) { go(q.route) }
+            content()
+        }
+    }
+
+class Shortcut(val text: String, @DrawableRes val icon: Int, val route: String)
+
+@Composable
+fun QuickGrid(go: (String) -> Unit, shortcuts: List<Shortcut>) {
+    for (row in shortcuts.chunked(3)) Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        for (q in row) Quick(q.text, q.icon) { go(q.route) }
+    }
+}
+
+private fun Db.openRequests() = requests.values.filter { it.status == RequestStatus.PLACED }.sortedBy { it.requestDate + it.id }
+
+@Composable
+private fun OwnerHome(s: Session, go: (String) -> Unit) {
+    val today = LocalDate.now()
+    val open = remember(s.db) { s.db.openRequests() }
+    val low = remember(s.db) { s.db.lowStock() }
+    HomePage(s, go, listOf(
+        "Sales today" to rupees(remember(s.db, today) { s.db.invoicesBetween(today, today).salesPaise() }),
+        "This month" to rupees(remember(s.db, today) { s.db.invoicesBetween(today.withDayOfMonth(1), today).salesPaise() }),
+    )) {
+        QuickGrid(go, listOf(
+            Shortcut("Staff", R.drawable.ic_groups, "users"), Shortcut("Reports", R.drawable.ic_bar_chart, "reports"), Shortcut("Customers", R.drawable.ic_person, "customers"),
+            Shortcut("New request", R.drawable.ic_build, "request/new"), Shortcut("New invoice", R.drawable.ic_receipt_long, "invoice/new"), Shortcut("Team", R.drawable.ic_insights, "team"),
+        ))
+        GettingStarted(s, go)
+        Panel("Sales, last 7 days", action = "Reports", onAction = { go("reports") }) {
+            ColumnChart(remember(s.db, today) { s.db.salesBars(today.minusDays(6), today).toColumns() })
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Stat("${open.size}", "Open requests", R.drawable.ic_build, Tone.WATER, Modifier.weight(1f)) { go("requests") }
+            Stat("${s.db.inquiries.values.count { it.status == InquiryStatus.OPEN }}", "Open inquiries", R.drawable.ic_storefront, Tone.GOOD, Modifier.weight(1f)) { go("inquiries") }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Stat("${remember(s.db, today) { s.db.servicesOverdue(today).size }}", "Overdue services", R.drawable.ic_event_repeat, Tone.VIOLET, Modifier.weight(1f)) { go("due") }
+            Stat("${low.size}", "Low stock", R.drawable.ic_inventory_2, Tone.BAD, Modifier.weight(1f)) { go("stock") }
+        }
+        Panel("Team this week", action = "See all", onAction = { go("team") }) {
+            val team = remember(s.db, s.user, today) { s.db.team(s.user).map { it to s.db.performance(it, today.minusDays(6), today) } }
+            if (team.isEmpty()) {
+                Hint("Add your accountant and technicians, then send them their setup code.")
+                FilledTonalButton({ go("users") }, Modifier.fillMaxWidth()) { Text("Add staff") }
             }
-            ProfilePrompt(s, go)
-            if (s.can(Action.EDIT_LISTS)) GettingStarted(s, go)
-            // Technicians already have this number in the header.
-            if (s.can(Action.ASSIGN_REQUEST)) Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Stat("${open.size}", "Open requests", R.drawable.ic_build, Tone.WATER, Modifier.weight(1f)) { go("requests") }
-                Stat("${open.count { it.technicianId == null }}", "Not assigned", R.drawable.ic_schedule, Tone.WARN, Modifier.weight(1f)) { go("requests") }
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Stat("$overdue", "Overdue services", R.drawable.ic_event_repeat, Tone.VIOLET, Modifier.weight(1f)) { go("due") }
-                Stat("${low.size}", "Low stock", R.drawable.ic_inventory_2, Tone.BAD, Modifier.weight(1f)) { go("stock") }
-            }
-            if (s.can(Action.SEE_SALES) && s.db.invoices.isNotEmpty()) Panel("Sales, last 7 days", action = "Reports", onAction = { go("reports") }) {
-                ColumnChart(remember(s.db, today) { s.db.salesBars(today.minusDays(6), today).toColumns() })
-            }
-            if (s.can(Action.MANAGE_INQUIRIES) && s.db.inquiries.isNotEmpty()) {
-                val calls = remember(s.db, today) { s.db.inquiriesToCall(today) }
-                val openInquiries = s.db.inquiries.values.count { it.status == InquiryStatus.OPEN }
-                Panel("Sale inquiries", action = "See all ($openInquiries)", onAction = { go("inquiries") }) {
-                    if (calls.isEmpty()) Hint("Nobody to call back today.")
-                    for (q in calls.take(3)) InquiryItem(s, q) { go("inquiry/${q.id}") }
-                }
-            }
-            Panel("Waiting longest", action = "All requests", onAction = { go("requests") }) {
-                if (open.isEmpty()) Hint("No open requests. You are all caught up.")
-                for (r in open.take(3)) RequestItem(s, r) { go("request/${r.id}") }
-            }
-            Panel("Services due soon", action = "See all", onAction = { go("due") }) {
-                if (due.isEmpty()) Hint("Nothing due in the next 14 days.")
-                for (i in due.take(3)) DueItem(s, i) { go("invoice/${i.id}") }
-            }
-            if (low.isNotEmpty()) Panel("Running low", action = "Stock", onAction = { go("stock") }) {
-                for (p in low.take(3)) Item(p.name, p.details, leading = { IconTile(R.drawable.ic_inventory_2, Tone.QUIET) }, end = { StockChip(s.db.stock(p.id), p) }) { go("part/${p.id}") }
-            }
+            for ((u, p) in team.take(5)) Item(
+                u.name, if (u.role == Role.TECHNICIAN) "${p.jobs.size} done, ${p.open.size} open" else "${p.entered} records entered",
+                leading = { Avatar(u.name, 44.dp, if (u.technicianId != null) s.db.technicianPhoto(u.technicianId!!) else s.db.profile(u.username).photo) }, end = { Chevron() },
+            ) { go("team/${u.username}") }
+        }
+        LowStock(s, low, go)
+    }
+}
+
+@Composable
+private fun AccountantHome(s: Session, go: (String) -> Unit) {
+    val today = LocalDate.now()
+    val open = remember(s.db) { s.db.openRequests() }
+    val toAssign = open.filter { it.technicianId == null }
+    val calls = remember(s.db, today) { s.db.inquiriesToCall(today) }
+    val due = remember(s.db, today) { s.db.servicesOverdue(today) + s.db.servicesDue(today, today.plusDays(7)) }
+    HomePage(s, go, listOf("Calls to make" to "${calls.size}", "To assign" to "${toAssign.size}", "Services to book" to "${due.size}")) {
+        QuickGrid(go, listOf(
+            Shortcut("New inquiry", R.drawable.ic_storefront, "inquiry/new"), Shortcut("New request", R.drawable.ic_build, "request/new"), Shortcut("New invoice", R.drawable.ic_receipt_long, "invoice/new"),
+            Shortcut("Customers", R.drawable.ic_groups, "customers"), Shortcut("Services due", R.drawable.ic_event_repeat, "due"), Shortcut("Reports", R.drawable.ic_bar_chart, "reports"),
+        ))
+        ProfilePrompt(s, go)
+        GettingStarted(s, go)
+        Panel("Call back today", action = "Inquiries", onAction = { go("inquiries") }) {
+            if (calls.isEmpty()) Hint("Nobody to call back today.")
+            for (q in calls.take(4)) InquiryItem(s, q) { go("inquiry/${q.id}") }
+        }
+        Panel("Needs a technician", action = "Requests", onAction = { go("requests") }) {
+            if (toAssign.isEmpty()) Hint(if (open.isEmpty()) "No open requests." else "All ${open.size} open requests have a technician.")
+            for (r in toAssign.take(4)) RequestItem(s, r) { go("request/${r.id}") }
+        }
+        Panel("Services to book", action = "See all", onAction = { go("due") }) {
+            if (due.isEmpty()) Hint("Nothing overdue or due this week.")
+            for (i in due.take(4)) DueItem(s, i) { go("invoice/${i.id}") }
+        }
+        LowStock(s, remember(s.db) { s.db.lowStock() }, go)
+    }
+}
+
+@Composable
+private fun TechnicianHome(s: Session, go: (String) -> Unit) {
+    val today = LocalDate.now()
+    val jobs = remember(s.db, s.user) { s.db.openRequests().filter { s.user.isAssigned(it) } }
+    val done = remember(s.db, s.user, today) { s.db.invoicesBetween(today.withDayOfMonth(1), today).filter { it.technicianId == s.user.technicianId && it.cancelledAt == null } }
+    HomePage(s, go, listOf("Your open jobs" to "${jobs.size}", "Done this month" to "${done.size}")) {
+        ProfilePrompt(s, go)
+        Heading("Your jobs")
+        if (jobs.isEmpty()) Panel { Empty(R.drawable.ic_task_alt, "No open jobs", "New jobs show up here when they are given to you.") }
+        for (r in jobs.take(5)) Panel {
+            val c = s.db.customers[r.customerId]
+            RequestItem(s, r, calls = false) { go("request/${r.id}") }
+            if (c != null) ContactRow(c.phone, c.address)
+            Button({ go("invoice/new?request=${r.id}") }, Modifier.fillMaxWidth()) { Text("Finish and create invoice") }
+        }
+        if (jobs.size > 5) TextButton({ go("requests") }, Modifier.align(Alignment.CenterHorizontally)) { Text("See all ${jobs.size} jobs") }
+        QuickGrid(go, listOf(
+            Shortcut("New request", R.drawable.ic_build, "request/new"), Shortcut("Services due", R.drawable.ic_event_repeat, "due"), Shortcut("Stock", R.drawable.ic_inventory_2, "stock"),
+        ))
+        if (done.isNotEmpty()) Panel("Done recently", action = "Invoices", onAction = { go("invoices") }) {
+            for (i in done.take(3)) InvoiceItem(s, i, s.db.customers[i.customerId]?.name ?: "Unknown customer") { go("invoice/${i.id}") }
         }
     }
 }
 
 @Composable
-private fun Hero(s: Session, today: LocalDate, open: Int, go: (String) -> Unit) = Column(
+private fun LowStock(s: Session, low: List<Part>, go: (String) -> Unit) {
+    if (low.isNotEmpty()) Panel("Running low", action = "Stock", onAction = { go("stock") }) {
+        for (p in low.take(3)) Item(p.name, p.details, leading = { IconTile(R.drawable.ic_inventory_2, Tone.QUIET) }, end = { StockChip(s.db.stock(p.id), p) }) { go("part/${p.id}") }
+    }
+}
+
+@Composable
+private fun Hero(s: Session, figures: List<Pair<String, String>>, go: (String) -> Unit) = Column(
     Modifier.fillMaxWidth().clip(RoundedCornerShape(bottomStart = 28.dp, bottomEnd = 28.dp)).background(HeaderBrush).statusBarsPadding().padding(20.dp),
     verticalArrangement = Arrangement.spacedBy(20.dp),
 ) {
@@ -105,7 +177,7 @@ private fun Hero(s: Session, today: LocalDate, open: Int, go: (String) -> Unit) 
         Column(Modifier.weight(1f)) {
             Text(greeting, color = OnHeaderSoft, style = MaterialTheme.typography.bodyMedium)
             Text(s.user.name, color = OnHeader, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold)
-            Text(today.format(longDay), color = OnHeaderSoft, style = MaterialTheme.typography.bodyMedium)
+            Text(LocalDate.now().format(longDay), color = OnHeaderSoft, style = MaterialTheme.typography.bodyMedium)
         }
         Box(Modifier.clip(CircleShape).clickable(onClickLabel = "Open your profile") { go("profile/${s.user.username}") }) {
             Avatar(s.user.name, 52.dp, s.db.profile(s.user.username).photo)
@@ -117,12 +189,7 @@ private fun Hero(s: Session, today: LocalDate, open: Int, go: (String) -> Unit) 
             Text(label, color = OnHeaderSoft, style = MaterialTheme.typography.bodySmall)
             Text(value, color = OnHeader, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
         }
-        if (s.can(Action.SEE_SALES)) {
-            figure("Sales today", rupees(remember(s.db, today) { s.db.invoicesBetween(today, today).salesPaise() }))
-            figure("This month", rupees(remember(s.db, today) { s.db.invoicesBetween(today.withDayOfMonth(1), today).salesPaise() }))
-        } else {
-            figure(if (s.can(Action.SEE_ALL_REQUESTS)) "Open requests" else "Your open jobs", "$open")
-        }
+        for ((label, value) in figures) figure(label, value)
     }
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         val (icon, text) = when {
@@ -135,8 +202,6 @@ private fun Hero(s: Session, today: LocalDate, open: Int, go: (String) -> Unit) 
         Text(text, color = OnHeaderSoft, style = MaterialTheme.typography.bodySmall)
     }
 }
-
-private class Shortcut(val text: String, @DrawableRes val icon: Int, val route: String)
 
 @Composable
 private fun RowScope.Quick(text: String, @DrawableRes icon: Int, onClick: () -> Unit) = Surface(

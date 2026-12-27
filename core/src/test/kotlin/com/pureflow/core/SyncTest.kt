@@ -117,4 +117,20 @@ class SyncTest {
         val b = phone().also { it.sync() }
         assertEquals("വെള്ളം ചോരുന്നു \"₹50\"", b.state.value.db.requests.values.single().details)
     }
+
+    @Test fun `reset removes the files on GitHub and refuses saves made before it`() = runBlocking {
+        val office = phone(); val admin = phone(); office.sync(); admin.sync()
+        val later = java.time.Instant.parse(AT).plusSeconds(60).toString()
+        val early = invoice(qty = 2); office.submit(early)
+        admin.submit(SetTestMode(id(), "admin", AT, true))
+        assertEquals(SaveResult.SAVED, admin.submit(ResetData(id(), "admin", later, lists = false)))
+        office.sync()
+        val db = office.state.value.db
+        assertEquals(emptyMap(), db.invoices); assertEquals(emptyMap(), db.customers); assertEquals(0, db.stock("p1")); assertEquals(1, db.parts.size)
+        assertEquals(db.files.keys, phone().also { it.sync() }.state.value.db.files.keys)
+        assertContains(assertFailsWith<RuleException> { office.submit(invoice()) }.message!!, "reset to zero")
+        val saves = hub.remote().history(java.time.Instant.EPOCH)
+        assertEquals("admin" to "Reset to zero", saves.first().let { it.by to it.what }); assertEquals(4, saves.size)
+        assertEquals(Usage(4990, 5000, 12), hub.remote().usage())
+    }
 }

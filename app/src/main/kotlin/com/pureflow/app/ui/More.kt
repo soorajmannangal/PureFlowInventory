@@ -38,11 +38,19 @@ fun MoreScreen(s: Session, go: (String) -> Unit) {
             Panel {
                 val mine = s.db.profile(s.user.username)
                 Item(s.user.name, "Your profile, photo and ID card", leading = { Avatar(s.user.name, 60.dp, mine.photo) }, end = { Chevron() }, chips = {
-                    RoleChip(s.user.role); ProfileChip(mine)
+                    RoleChip(s.user); ProfileChip(mine)
                 }) { go("profile/${s.user.username}") }
             }
             group(
+                "PureFlow app",
+                Entry(R.drawable.ic_phone_android, "Phones", "Versions, speed and crashes") { go("phones") }.takeIf { s.can(Action.RUN_APP) },
+                Entry(R.drawable.ic_restart_alt, "Test mode and reset", "Start again from zero") { go("reset") }.takeIf { s.can(Action.RUN_APP) },
+            )
+            group(
                 "Business",
+                Entry(R.drawable.ic_build, "Service requests", "Every job") { go("requests") }.takeIf { s.user.admin },
+                Entry(R.drawable.ic_receipt_long, "Invoices", "Every bill") { go("invoices") }.takeIf { s.user.admin },
+                Entry(R.drawable.ic_inventory_2, "Stock", "Parts and quantities") { go("stock") }.takeIf { s.user.admin },
                 Entry(R.drawable.ic_groups, "Customers", "Contacts and full history") { go("customers") }.takeIf { s.can(Action.SEE_CUSTOMERS) },
                 Entry(R.drawable.ic_storefront, "Sale inquiries", "People who want to buy a purifier") { go("inquiries") }.takeIf { s.can(Action.MANAGE_INQUIRIES) },
                 Entry(R.drawable.ic_event_repeat, "Services due", "Who to call next") { go("due") },
@@ -52,6 +60,7 @@ fun MoreScreen(s: Session, go: (String) -> Unit) {
             group(
                 "People",
                 Entry(R.drawable.ic_admin_panel_settings, "Users", "Logins, roles and phones") { go("users") }.takeIf { s.can(Action.MANAGE_USERS) },
+                Entry(R.drawable.ic_insights, "Team performance", "How accountants and technicians are working") { go("team") }.takeIf { s.can(Action.MANAGE_USERS) },
                 Entry(R.drawable.ic_engineering, "Technicians", "Contacts and their work") { go("technicians") }.takeIf { s.can(Action.EDIT_LISTS) },
             )
             if (s.can(Action.EDIT_LISTS)) {
@@ -61,7 +70,8 @@ fun MoreScreen(s: Session, go: (String) -> Unit) {
                 "This app",
                 Entry(R.drawable.ic_lock_reset, "Change password", "") { go("password") },
                 Entry(R.drawable.ic_share, "Share the app", "Send PureFlow to another phone", s.shareApp),
-                Entry(R.drawable.ic_system_update, "Check for updates", "You have version ${s.version}", s.checkForUpdate),
+                if (s.update == null) Entry(R.drawable.ic_system_update, "Check for updates", "You have version ${s.version}", s.checkForUpdate)
+                else Entry(R.drawable.ic_system_update, "Install version ${s.update.release.versionName}", "You have version ${s.version}", s.installUpdate),
                 Entry(R.drawable.ic_logout, "Sign out", "") { leaving = true },
             )
         }

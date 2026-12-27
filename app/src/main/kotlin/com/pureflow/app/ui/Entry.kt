@@ -1,5 +1,6 @@
 package com.pureflow.app.ui
 
+import android.content.ClipboardManager
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -10,6 +11,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -65,9 +67,14 @@ private fun BigButton(text: String, busy: Boolean, enabled: Boolean = true, onCl
 @Composable
 private fun CodeEntry(busy: Boolean, onScan: () -> Unit, onCode: (String) -> Unit) {
     var code by remember { mutableStateOf("") }
+    val context = LocalContext.current
     BigButton("Scan setup code", busy, onClick = onScan)
-    OutlinedTextField(code, { code = it }, Modifier.fillMaxWidth(), shape = FieldShape, label = { Text("Or paste the code") }, maxLines = 3)
-    OutlinedButton({ onCode(code) }, Modifier.fillMaxWidth(), enabled = code.isNotBlank() && !busy) { Text("Use pasted code") }
+    FilledTonalButton({
+        val copied = context.getSystemService(ClipboardManager::class.java).primaryClip?.getItemAt(0)?.coerceToText(context)?.toString().orEmpty()
+        onCode(copied)
+    }, Modifier.fillMaxWidth().heightIn(min = 52.dp), enabled = !busy) { Ic(R.drawable.ic_content_paste, 18.dp); Spacer(Modifier.width(8.dp)); Text("Paste setup code") }
+    OutlinedTextField(code, { code = it }, Modifier.fillMaxWidth(), shape = FieldShape, label = { Text("Or type the code") }, maxLines = 3)
+    OutlinedButton({ onCode(code) }, Modifier.fillMaxWidth(), enabled = code.isNotBlank() && !busy) { Text("Use typed code") }
 }
 
 @Composable

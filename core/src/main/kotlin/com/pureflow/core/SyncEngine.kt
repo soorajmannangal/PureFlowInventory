@@ -35,6 +35,8 @@ data class SyncState(
     val offline: Boolean = false,
     /** Set when the phone's key stopped working. */
     val accessProblem: String? = null,
+    /** How long the last complete sync took. */
+    val syncMs: Long? = null,
 ) {
     fun isPending(id: String) = pending.any { it.id == id }
 }
@@ -76,13 +78,14 @@ class SyncEngine(
     suspend fun sync(): Boolean = withContext(io) {
         syncLock.withLock {
             _state.update { it.copy(syncing = true) }
+            val started = System.nanoTime()
             try {
                 pull()
                 while (true) {
                     val op = synchronized(storeLock) { stored.pending.firstOrNull() } ?: break
                     send(op)
                 }
-                _state.update { it.copy(offline = false, accessProblem = null) }
+                _state.update { it.copy(offline = false, accessProblem = null, syncMs = (System.nanoTime() - started) / 1_000_000) }
                 true
             } catch (e: IOException) {
                 _state.update { it.copy(offline = true) }
@@ -136,7 +139,7 @@ class SyncEngine(
             stored = edit(stored)
             save(stored)
             val next = view(stored)
-            _state.update { next.copy(syncing = it.syncing, offline = it.offline, accessProblem = it.accessProblem) }
+            _state.update { next.copy(syncing = it.syncing, offline = it.offline, accessProblem = it.accessProblem, syncMs = it.syncMs) }
         }
     }
 

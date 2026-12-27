@@ -26,7 +26,7 @@ fun StockChip(have: Int, p: Part) = when {
 }
 
 @Composable
-fun StockScreen(s: Session, go: (String) -> Unit) {
+fun StockScreen(s: Session, go: (String) -> Unit, back: (() -> Unit)? = null) {
     var search by rememberSaveable { mutableStateOf("") }
     var filter by rememberSaveable { mutableStateOf(StockFilter.ALL) }
     var editing by remember { mutableStateOf(false) }
@@ -39,7 +39,7 @@ fun StockScreen(s: Session, go: (String) -> Unit) {
     val list = remember(s.db, search, filter) {
         s.db.parts.values.filter { matches(it, filter) && (it.name + " " + it.details).contains(search.trim(), true) }.sortedBy { it.name.lowercase() }
     }
-    Page("Stock", actions = {
+    Page("Stock", back, actions = {
         if (s.can(Action.CHANGE_STOCK)) IconButton({ go("movements") }) { Ic(R.drawable.ic_history, label = "Stock movements") }
     }, fab = {
         if (s.can(Action.EDIT_LISTS)) AddButton("New part") { editing = true }
@@ -98,7 +98,7 @@ fun PartScreen(s: Session, id: String, back: () -> Unit) {
             }
             item { Heading("History") }
             if (history.isEmpty()) item { Hint("Nothing has gone in or out yet.") }
-            items(history, key = { it.id }) { Panel { MovementItem(s.db, it, showPart = false) } }
+            items(history, key = { it.id }) { Panel { MovementItem(s, it, showPart = false) } }
         }
     }
     if (editing && p != null) PartDialog(s, p) { editing = false }
@@ -106,9 +106,9 @@ fun PartScreen(s: Session, id: String, back: () -> Unit) {
 }
 
 @Composable
-private fun MovementItem(db: Db, m: Movement, showPart: Boolean) = Item(
-    if (showPart) db.parts[m.partId]?.name ?: "?" else m.reason,
-    (if (showPart) m.reason + "\n" else "") + "${db.users[m.by]?.name ?: m.by}, ${time(m.at)}",
+private fun MovementItem(s: Session, m: Movement, showPart: Boolean) = Item(
+    if (showPart) s.db.parts[m.partId]?.name ?: "?" else m.reason,
+    (if (showPart) m.reason + "\n" else "") + "${s.db.personName(m.by, s.user)}, ${time(m.at)}",
     leading = { if (m.qty > 0) IconTile(R.drawable.ic_arrow_downward, Tone.GOOD, 40.dp) else IconTile(R.drawable.ic_arrow_upward, Tone.WARN, 40.dp) },
     end = { Text(signed(m.qty), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold) },
 )
@@ -156,7 +156,7 @@ fun MovementsScreen(s: Session, back: () -> Unit) {
         PageList(padding) {
             item { Panel { DateRange(from, to) { a, b -> from = a; to = b } } }
             if (list.isEmpty()) item { Empty(R.drawable.ic_swap_vert, "No stock movements", "Nothing went in or out in these dates.") }
-            items(list, key = { it.id }) { Panel { MovementItem(s.db, it, showPart = true) } }
+            items(list, key = { it.id }) { Panel { MovementItem(s, it, showPart = true) } }
         }
     }
 }

@@ -16,6 +16,7 @@ object Folders {
     val users = Folder("users", User.serializer()) { it.username }
     val profiles = Folder("data/profiles", Profile.serializer()) { it.username }
     val idCards = Folder("data/id-cards", IdCard.serializer()) { it.username }
+    val devices = Folder("data/devices", Device.serializer()) { it.id }
     val brands = Folder("data/brands", Brand.serializer()) { it.id }
     val models = Folder("data/models", Model.serializer()) { it.id }
     val parts = Folder("data/parts", Part.serializer()) { it.id }
@@ -26,6 +27,7 @@ object Folders {
     val inquiries = Folder("data/inquiries", Inquiry.serializer()) { it.id }
     val invoices = Folder("data/invoices", Invoice.serializer()) { it.id }
     val movements = Folder("data/movements", Movement.serializer()) { it.id }
+    const val SETTINGS = "data/app.json"
     const val ID_KEY = "data/id-key.json"
     const val COUNTERS = "data/counters.json"
 }
@@ -39,6 +41,7 @@ class Db(val files: Map<String, String>) {
 
     val users: Map<String, User>
     val profiles: Map<String, Profile>
+    val devices: Map<String, Device>
     val brands: Map<String, Brand>
     val models: Map<String, Model>
     val parts: Map<String, Part>
@@ -51,6 +54,7 @@ class Db(val files: Map<String, String>) {
     val movements: Map<String, Movement>
     val counters: Counters
     val idKey: IdKey?
+    val settings: AppSettings
 
     init {
         val bad = mutableListOf<String>()
@@ -67,6 +71,7 @@ class Db(val files: Map<String, String>) {
         }
         users = load(Folders.users)
         profiles = load(Folders.profiles)
+        devices = load(Folders.devices)
         brands = load(Folders.brands)
         models = load(Folders.models)
         parts = load(Folders.parts)
@@ -86,6 +91,7 @@ class Db(val files: Map<String, String>) {
             }
         }
         counters = single(Folders.COUNTERS, Counters.serializer()) ?: Counters()
+        settings = single(Folders.SETTINGS, AppSettings.serializer()) ?: AppSettings()
         idKey = single(Folders.ID_KEY, IdKey.serializer())
         unreadable = bad
     }
@@ -119,7 +125,20 @@ class Db(val files: Map<String, String>) {
     val nextInvoiceNumber: Int
         get() = maxOf(counters.lastInvoice, invoices.values.maxOfOrNull { it.number } ?: 0) + 1
 
-    fun with(changes: Map<String, String>): Db = if (changes.isEmpty()) this else Db(files + changes)
+    /** A person's name as [viewer] may see it; the engineering admin stays anonymous to the shop. */
+    fun personName(username: String, viewer: User): String {
+        val u = users[username] ?: return username
+        return if (viewer.canSee(u)) u.name else "PureFlow support"
+    }
+
+    fun with(changes: Map<String, String?>): Db = if (changes.isEmpty()) this else Db(files.changedBy(changes))
+}
+
+/** A null text removes the file. */
+fun Map<String, String>.changedBy(changes: Map<String, String?>): Map<String, String> {
+    val result = LinkedHashMap(this)
+    for ((path, text) in changes) if (text == null) result.remove(path) else result[path] = text
+    return result
 }
 
 /** The last ten digits, so +91 98470 12345 and 9847012345 are the same customer. */

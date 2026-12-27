@@ -26,6 +26,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
+import com.pureflow.app.Health
 import com.pureflow.app.R
 import com.pureflow.app.UpdateState
 import com.pureflow.core.*
@@ -55,15 +56,23 @@ class Session(
     val installUpdate: () -> Unit,
     val checkForUpdate: () -> Unit,
     val shareApp: () -> Unit,
-    /** A setup code for someone else, with the given GitHub key or else this phone's own. */
-    val setupCode: (user: User, key: String?) -> String?,
+    /** A setup code for someone else, with the given GitHub key or else this phone's own; [sent] when it leaves as a message. */
+    val setupCode: (user: User, key: String?, sent: Boolean) -> String?,
     /** Opens ID cards; only owners' phones have it. */
     val idSecret: String?,
     val replaceIdKey: () -> Unit,
     val scanCode: () -> Unit,
+    val health: Health?,
+    val loadHealth: () -> Unit,
 ) {
     val db get() = sync.db
     fun can(action: Action) = user.can(action)
+
+    /** The same data through another person's eyes, with nothing that could be saved or installed. */
+    fun viewedAs(other: User) = Session(
+        sync.copy(rejected = emptyList(), pending = emptyList()), other, busy, repo, { _, _ -> }, {}, refresh, {}, { _, _, _ -> }, version, null, {}, {}, {},
+        { _, _, _ -> null }, null, {}, {}, health, loadHealth,
+    )
 }
 
 private val Light = lightColorScheme(

@@ -15,6 +15,7 @@ import androidx.core.app.ActivityOptionsCompat
 import com.pureflow.app.ui.*
 import com.pureflow.core.*
 import java.io.File
+import java.time.Instant
 import java.time.LocalDate
 import kotlin.test.*
 import org.junit.Rule
@@ -34,6 +35,10 @@ class ScreensTest {
     private var updateTaps = 0
     private var shareTaps = 0
     private var lastError: String? = null
+    private val health = Health(
+        listOf(Save(Instant.now(), "kiran", "Create invoice"), Save(Instant.now().minusSeconds(90_000), "sooraj", "Adjust stock"), Save(Instant.now(), "dev", "Reset password")),
+        Usage(4_800, 5_000, 2_048), Release(6, "2.4.0", "x.apk", ""),
+    )
     private var idSecret by mutableStateOf<String?>(null)
 
     /** Stands in for the camera and gallery: every request is answered with [picture] at once. */
@@ -63,6 +68,7 @@ class ScreensTest {
     init {
         db = Db(listOf(
             Folders.users.write(User("sooraj", "Sooraj", Role.OWNER, password = PasswordHash("", 1, ""))),
+            Folders.users.write(User("dev", "Dev Admin", Role.OWNER, password = PasswordHash("", 1, ""), admin = true)),
             Folders.users.write(User("kiran", "Kiran", Role.TECHNICIAN, technicianId = "t1", password = PasswordHash("", 1, ""))),
             Folders.users.write(User("meera", "Meera Das", Role.ACCOUNTANT)),
             Folders.technicians.write(Technician("t1", "Kiran", "9847000001")),
@@ -91,7 +97,7 @@ class ScreensTest {
             MainScreen(
                 Session(SyncState(db, true, pending, emptyList(), offline = offline), db.users.getValue(username()), false, "o/data",
                     { op, done -> try { apply(op); lastError = null; done() } catch (e: RuleException) { lastError = e.message } },
-                    {}, {}, {}, { _, _, _ -> }, "2.0.0", update, { updateTaps++ }, {}, { shareTaps++ }, { u, key -> "PF1.${u.username}.$key" }, idSecret, {}, {}),
+                    {}, {}, {}, { _, _, _ -> }, "2.0.0", update, { updateTaps++ }, {}, { shareTaps++ }, { u, key, _ -> "PF1.${u.username}.$key" }, idSecret, {}, {}, health, {}),
                 remember { SnackbarHostState() }, start,
             )
         } }
@@ -204,12 +210,13 @@ class ScreensTest {
 
     @Test fun `owner adds a technician and gets the setup code`() {
         show("sooraj", "users"); shot("users")
-        tap("New user"); type("Full name", "Ravi Kumar"); tap("Technician"); type("Phone (optional)", "9847000009")
+        rule.onNodeWithContentDescription("Add technician").performClick(); rule.waitForIdle(); type("Full name", "Ravi Kumar"); type("Phone (optional)", "9847000009")
         shot("new-user"); tap("Save and set up phone")
         assertNull(lastError)
         val ravi = db.users.getValue("ravi")
         assertEquals(Role.TECHNICIAN, ravi.role); assertEquals("9847000009", db.technicians.getValue(ravi.technicianId!!).phone)
-        rule.onNodeWithContentDescription("Setup code for Ravi Kumar").assertExists()
+        rule.onNodeWithText("Send to Ravi Kumar").assertIsEnabled(); shot("setup-send")
+        tap("They are here"); rule.onNodeWithContentDescription("Setup code for Ravi Kumar").assertExists()
         rule.onNodeWithContentDescription("Back").performClick(); rule.waitForIdle()
         rule.onNodeWithText("Ravi Kumar").assertExists()
     }
@@ -241,7 +248,7 @@ class ScreensTest {
         shot("new-inquiry"); type("Interested in (optional)", "RO purifier"); tap("Save inquiry"); assertNull(lastError)
         val q = db.inquiries.values.single()
         assertEquals(listOf("Beena", "9847055555", "Feroke", "Near the bridge", "meera"), listOf(q.name, q.phone, q.place, q.address, q.createdBy))
-        shot("home-accountant"); tap("See all (1)"); shot("inquiries"); tap("Beena"); shot("inquiry")
+        shot("home-accountant"); tap("Inquiries"); shot("inquiries"); tap("Beena"); shot("inquiry")
         rule.onNodeWithContentDescription("Edit inquiry").performClick(); rule.waitForIdle()
         rule.onNode(isToggleable()).performScrollTo().performClick(); tap("Save inquiry")
         assertEquals("${today.plusDays(2)}", db.inquiries.getValue(q.id).followUpDate)
@@ -301,11 +308,50 @@ class ScreensTest {
     @Test @org.robolectric.annotation.Config(qualifiers = "+night") fun `dark mode`() { show("sooraj"); shot("home-dark"); tap("Requests"); shot("requests-dark") }
 
     @Test fun `setup code with a separate key`() {
-        show("sooraj", "users"); tap("Kiran"); tap("Set up their phone"); tap("Give them their own key")
+        show("sooraj", "users"); tap("Kiran"); tap("Set up their phone"); tap("They are here"); rule.onNode(isToggleable()).performScrollTo().performClick(); rule.waitForIdle()
         rule.onNodeWithContentDescription("Setup code for Kiran").assertDoesNotExist()
         type("GitHub key", "github_pat_example")
         rule.onNodeWithContentDescription("Setup code for Kiran").assertExists(); shot("setup-code")
     }
+
+    @Test fun `owner never meets the engineering admin`() {
+        apply(CreateRequest("r9", "dev", at, "c1", null, "b1", "m1", "By support", false, "$today", null))
+        show("sooraj", "users"); rule.onNodeWithText("Dev Admin").assertDoesNotExist()
+        rule.onNodeWithContentDescription("Back").performClick(); rule.waitForIdle()
+    }
+
+    @Test fun `owner cannot open the admin by address`() { show("sooraj", "user/dev"); rule.onNodeWithText("User not found.").assertExists() }
+
+    @Test fun `admin sees app health, not sales`() {
+        apply(CheckIn("d", "kiran", at, Device("d1", "kiran", "2.3.0", 5, "Pixel 8", "16", at, 1_400, listOf(Crash(at, "2.3.0", "NullPointerException\nHomeKt.Hero:12")))))
+        show("dev"); shot("home-admin")
+        rule.onNodeWithText("Sales today").assertDoesNotExist(); rule.onNodeWithText("App health").assertExists()
+        rule.onNodeWithText("Who uses PureFlow").performScrollTo(); shot("home-admin-lower")
+        tap("Users"); rule.onNodeWithText("Dev Admin (you)").performScrollTo().assertExists(); shot("users-admin")
+        tap("Activity"); shot("activity"); tap("Home"); tap("Phones"); shot("phones"); rule.onNodeWithText("1 crash").assertExists()
+    }
+
+    @Test fun `admin resets the test data to zero`() {
+        show("dev", "reset"); rule.onNodeWithText("Reset to zero").assertDoesNotExist()
+        rule.onNode(isToggleable()).performClick(); rule.waitForIdle(); assertTrue(db.settings.testMode); shot("reset")
+        rule.onAllNodesWithText("Reset to zero").onLast().performScrollTo().performClick(); rule.waitForIdle()
+        rule.onNodeWithText("Reset now").assertIsNotEnabled(); type("Type RESET to confirm", "reset"); shot("reset-confirm"); tap("Reset now")
+        assertNull(lastError); assertEquals(0, db.stock("p1")); assertTrue(db.invoices.isEmpty() && db.customers.isEmpty()); assertEquals(2, db.parts.size); assertEquals(4, db.users.size)
+    }
+
+    @Test fun `owner follows the team and views a technician's home page`() {
+        show("sooraj"); tap("Team"); shot("team"); rule.onNodeWithText("Dev Admin").assertDoesNotExist()
+        tap("Kiran"); shot("team-member"); rule.onNodeWithText("Latest work in the app").performScrollTo(); rule.onNodeWithText("Create invoice").assertExists()
+        rule.onNodeWithText("See their home page").performScrollTo(); tap("See their home page"); shot("view-home")
+        rule.onNodeWithText("Your open jobs").assertExists()
+        tap("Finish and create invoice"); rule.onNodeWithText("Your open jobs").assertExists()
+        tap("New request"); rule.onNodeWithText("Your open jobs").assertExists()
+        rule.onNodeWithText("Asha Nair").performScrollTo().performClick(); rule.waitForIdle(); rule.onNodeWithText("Water leaking from the tap").assertExists()
+    }
+
+    @Test fun `a technician cannot open the team pages`() { show("kiran", "view-home/meera"); rule.onNodeWithText("Only owners can see how the team is doing.").assertExists() }
+
+    @Test fun `accountant's home`() { show("meera"); shot("home-accountant-full"); rule.onNodeWithText("Needs a technician").assertExists() }
 
     @Test fun `first start and password screens`() {
         var step by mutableStateOf(0)

@@ -7,30 +7,39 @@ import androidx.compose.runtime.setValue
 import androidx.core.content.pm.PackageInfoCompat
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.pureflow.core.AccessException
 import com.pureflow.core.ChangePassword
+import com.pureflow.core.CheckIn
 import com.pureflow.core.IdVault
 import com.pureflow.core.Op
 import com.pureflow.core.Passwords
 import com.pureflow.core.Release
 import com.pureflow.core.Role
 import com.pureflow.core.RuleException
+import com.pureflow.core.Save
 import com.pureflow.core.SaveResult
 import com.pureflow.core.SetIdKey
 import com.pureflow.core.SetupCode
 import com.pureflow.core.SyncEngine
 import com.pureflow.core.SyncState
 import com.pureflow.core.UpdateSource
+import com.pureflow.core.Usage
 import com.pureflow.core.User
 import com.pureflow.core.newId
 import com.pureflow.core.nowIso
 import java.io.File
 import java.io.IOException
+import java.time.Instant
+import java.time.temporal.ChronoUnit
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+
+/** What the engineering admin's pages show from GitHub. */
+class Health(val saves: List<Save>, val usage: Usage, val latest: Release)
 
 /** [percent] is null until the user taps Update. */
 data class UpdateState(val release: Release, val percent: Int? = null)
@@ -77,7 +86,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             try {
                 val release = withContext(Dispatchers.IO) { updates.newerThan(installedCode()) }
                 update = release?.let { UpdateState(it) }
-                if (asked) say(if (release == null) "You have the latest version" else "Version ${release.versionName} is ready to install")
+                if (asked) say(if (release == null) "You have the latest version" else "Version ${release.versionName} is available. Tap Install to update")
             } catch (e: IOException) {
                 if (asked) say("Could not check for updates. Check the internet connection")
             }
@@ -85,11 +94,13 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun installUpdate() {
-        val release = update?.takeIf { it.percent == null }?.release ?: return
+        var release = update?.takeIf { it.percent == null }?.release ?: return
         update = UpdateState(release, 0)
         viewModelScope.launch {
             try {
                 withContext(Dispatchers.IO) {
+                    // A newer version may have come out since this one was offered.
+                    updates.newerThan(installedCode())?.let { release = it }
                     val apk = File(app.cacheDir, "update.apk")
                     updates.download(release, apk) { percent -> update = UpdateState(release, percent) }
                     Installer.install(app, apk)
@@ -97,7 +108,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 }
             } catch (e: IOException) {
                 update = UpdateState(release)
-                say("The update could not be downloaded. Try again")
+                say("The update stopped. Check the internet connection, then tap Update again")
             }
         }
     }
@@ -139,10 +150,52 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         if (ok) remember(true) else say("Wrong password")
     }
 
-    /** A code that sets up another person's phone, with [key] or else the GitHub key this phone already uses. */
-    fun setupCode(user: User, key: String?): String? {
+    /**
+     * A code that sets up another person's phone, with [key] or else the GitHub key this phone already uses.
+     * A code that is [sent] as a message never carries the key to ID cards.
+     */
+    fun setupCode(user: User, key: String?, sent: Boolean): String? {
         val mine = app.setupStore.load() ?: return null
-        return mine.copy(username = user.username, token = key ?: mine.token, idSecret = mine.idSecret.takeIf { user.role == Role.OWNER }).encode()
+        return mine.copy(username = user.username, token = key ?: mine.token, idSecret = mine.idSecret.takeIf { user.role == Role.OWNER && !sent }).encode()
+    }
+
+    var health by mutableStateOf<Health?>(null); private set
+    private var healthJob: Job? = null
+
+    fun loadHealth() {
+        if (healthJob?.isActive == true) return
+        healthJob = viewModelScope.launch {
+            try {
+                health = withContext(Dispatchers.IO) {
+                    val github = app.remote ?: return@withContext null
+                    Health(github.history(Instant.now().minus(14, ChronoUnit.DAYS)), github.usage(), updates.latest())
+                }
+            } catch (e: IOException) {
+                // The page keeps the last figures and says when it is offline.
+            } catch (e: AccessException) {
+                // The sync notice already explains this.
+            }
+        }
+    }
+
+    private var reporting = false
+
+    /** Sends this phone's daily report once the phone is idle and online. */
+    fun reportPhone(user: User) {
+        val s = sync ?: return
+        if (reporting || !s.loaded || s.offline || s.syncing || s.syncMs == null || s.accessProblem != null || s.pending.isNotEmpty()) return
+        reporting = true
+        viewModelScope.launch {
+            try {
+                val (device, mark) = withContext(Dispatchers.IO) { app.report.due(user.username, installedCode(), s.syncMs) } ?: return@launch
+                engine?.submit(CheckIn(newId(), user.username, nowIso(), device))
+                app.report.sent(mark)
+            } catch (refused: RuleException) {
+                // Not worth interrupting anyone; the next start tries again.
+            } finally {
+                reporting = false
+            }
+        }
     }
 
     /** Makes the lock for ID cards the first time an owner is online, so staff can add theirs. */

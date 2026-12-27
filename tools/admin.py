@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Defines PureFlow users. The app itself cannot create or delete them.
+"""Defines PureFlow users from a computer, mainly the first one. Owners normally do this in the app.
 
 Run it against a clone of the private data repository, then commit and push that clone:
 
@@ -70,6 +70,7 @@ def main():
     p.add_argument("name")
     p.add_argument("role", choices=ROLES)
     p.add_argument("--technician", help="name in the technician list; required for technicians")
+    commands.add_parser("make-admin").add_argument("username")
     p = commands.add_parser("set-role")
     p.add_argument("username")
     p.add_argument("role", choices=ROLES)
@@ -114,7 +115,9 @@ def main():
         })
     else:
         path, user = load_user(data, a.username)
-        if a.command == "set-role":
+        if a.command == "make-admin":
+            user["role"], user["admin"] = "OWNER", True
+        elif a.command == "set-role":
             user["role"] = ROLES[a.role]
             user["technicianId"] = technician_id(a.role, a.technician)
         elif a.command == "reset-password":

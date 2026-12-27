@@ -18,13 +18,22 @@ import java.util.concurrent.TimeUnit
 
 class PureFlowApp : Application() {
     val setupStore by lazy { SetupStore(this) }
+    val report by lazy { PhoneReport(this) }
     private var engine: SyncEngine? = null
+    var remote: GitHubRemote? = null; private set
     private val dataFile get() = File(filesDir, "data.json")
+
+    override fun onCreate() {
+        super.onCreate()
+        report.watchForCrashes()
+    }
 
     /** One engine for the whole process, shared by the screens and background sync. */
     @Synchronized
     fun engine(): SyncEngine? = engine ?: setupStore.load()?.let { code ->
-        SyncEngine(GitHubRemote(code.repo, code.branch, code.token), dataFile).also { engine = it }
+        val github = GitHubRemote(code.repo, code.branch, code.token)
+        remote = github
+        SyncEngine(github, dataFile).also { engine = it }
     }
 
     @Synchronized

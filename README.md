@@ -13,7 +13,7 @@ There is no server. The app reads and writes a **private** GitHub repository, on
 
 Every save is an operation in `core/.../Ops.kt` that checks its rules against the newest data and returns the files to write. GitHub accepts the commit only if nobody saved in between; otherwise the app fetches the new data, checks the rules again and retries. Stock is always the sum of a part's movements, never a stored number. Saves made offline wait on the phone.
 
-Roles (owner, accountant, technician) are enforced by the app only. A phone's key can technically read and write the whole data repository. Phones may share a key, but then a lost phone can only be cut off by replacing that key on all of them; a key per person avoids that.
+Roles (owner, accountant, technician) are enforced by the app only. The engineering admin is an owner with `admin: true` (`tools/admin.py make-admin`): they see app health instead of sales, and the app hides them from everyone else. A phone's key can technically read and write the whole data repository. Phones may share a key, but then a lost phone can only be cut off by replacing that key on all of them; a key per person avoids that.
 
 ID cards in staff profiles are encrypted before they are saved (`core/.../IdVault.kt`). The key that opens them is only on owners' phones and travels in an owner's setup code.
 
@@ -21,7 +21,7 @@ ID cards in staff profiles are encrypted before they are saved (`core/.../IdVaul
 
 1. On GitHub, create a fine-grained personal access token for the data repository only, with **Contents: Read and write**.
 2. First phone: add the first owner with `tools/admin.py`, commit and push the data repository, then choose *Owner: connect with a GitHub key* in the app.
-3. Everyone else: an owner opens *More > Users > New user*, and the person scans the code it shows. An owner can also edit, reset or deactivate users there.
+3. Everyone else: an owner opens *Users*, picks the role and sends the setup message, or lets the person scan the code on the screen. An owner can also edit, reset or deactivate users there.
 
 ## Building
 
@@ -30,3 +30,7 @@ Needs JDK 17 or newer and the Android SDK.
     ./gradlew :core:test :app:testDebugUnitTest :app:assembleDebug
 
 Never commit `keystore.properties`, the keystore, GitHub keys or business data: this repository is public.
+
+## Test mode
+
+`data/app.json` in the data repository holds the test mode switch. While it is on, the engineering admin can clear all business records under *Test mode and reset*. Update every phone to 2.4.0 or later first: older versions do not know about a reset and could save earlier entries again.

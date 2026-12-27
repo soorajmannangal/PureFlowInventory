@@ -23,11 +23,11 @@ private enum class RequestFilter(val label: String, val matches: (ServiceRequest
 }
 
 @Composable
-fun RequestItem(s: Session, r: ServiceRequest, modifier: Modifier = Modifier, onClick: (() -> Unit)?) {
+fun RequestItem(s: Session, r: ServiceRequest, modifier: Modifier = Modifier, calls: Boolean = true, onClick: (() -> Unit)?) {
     val c = s.db.customers[r.customerId]
     Item(
         c?.name ?: "Unknown customer", "${s.db.product(r)}\n${r.details}".trim(), modifier, leading = { Avatar(c?.name ?: "?") },
-        end = { if (c != null) CallButton(c.phone) },
+        end = { if (c != null && calls) CallButton(c.phone) else Chevron() },
         chips = {
             StatusChip(r)
             s.db.technicians[r.technicianId]?.let { Chip(it.name, Tone.QUIET, R.drawable.ic_person) }
@@ -40,7 +40,7 @@ fun RequestItem(s: Session, r: ServiceRequest, modifier: Modifier = Modifier, on
 }
 
 @Composable
-fun RequestsScreen(s: Session, go: (String) -> Unit) {
+fun RequestsScreen(s: Session, go: (String) -> Unit, back: (() -> Unit)? = null) {
     var filter by rememberSaveable { mutableStateOf(RequestFilter.OPEN) }
     var search by rememberSaveable { mutableStateOf("") }
     val mine = remember(s.db, s.user) { s.db.requests.values.filter { s.user.canSee(it) } }
@@ -52,7 +52,7 @@ fun RequestsScreen(s: Session, go: (String) -> Unit) {
         }.sortedByDescending { it.requestDate + it.id }
     }
     val filters = RequestFilter.entries.filter { it != RequestFilter.UNASSIGNED || s.can(Action.SEE_ALL_REQUESTS) }
-    Page("Service requests", fab = { AddButton("New request") { go("request/new") } }) { padding ->
+    Page("Service requests", back, fab = { AddButton("New request") { go("request/new") } }) { padding ->
         PageList(padding) {
             item { SearchField("Search customer or problem", search) { search = it } }
             item { Choices(filters, filter, { f -> "${f.label} (${mine.count(f.matches)})" }) { filter = it } }
@@ -97,7 +97,7 @@ fun RequestScreen(s: Session, id: String, go: (String) -> Unit, back: () -> Unit
             }
             val technician = s.db.technicians[r.technicianId]
             Panel("Progress") {
-                TimelineStep(R.drawable.ic_notes, Tone.WATER, "Requested", "${day(r.requestDate)}, entered by ${s.db.users[r.createdBy]?.name ?: r.createdBy}")
+                TimelineStep(R.drawable.ic_notes, Tone.WATER, "Requested", "${day(r.requestDate)}, entered by ${s.db.personName(r.createdBy, s.user)}")
                 if (technician != null) TimelineStep(R.drawable.ic_engineering, Tone.WATER, "Assigned to ${technician.name}", technician.phone)
                 when (r.status) {
                     RequestStatus.PLACED -> TimelineStep(

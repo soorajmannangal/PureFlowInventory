@@ -31,10 +31,13 @@ sealed class Op {
     abstract val summary: String
 
     /** Returns the files to write, or an empty map if this op is already in [db]. */
-    protected abstract fun run(db: Db, user: User): Map<String, String>
+    protected abstract fun run(db: Db, user: User): Map<String, String?>
 
-    fun apply(db: Db): Map<String, String> {
+    /** The files to write; a null text removes a file. */
+    fun apply(db: Db): Map<String, String?> {
         val user = db.users[by]?.takeIf { it.active } ?: throw RuleException("Your login is no longer active")
+        val reset = db.settings.resetAt
+        rule(reset == null || Instant.parse(at) >= Instant.parse(reset)) { "The data was reset to zero after you entered this" }
         return run(db, user).filter { (path, text) -> db.files[path] != text }
     }
 }
@@ -337,6 +340,9 @@ data class SaveUser(
         val u = target.copy(name = name(target.name, "person's name"), password = before?.password)
         if (isNew && before == u) return emptyMap()
         user.need(Action.MANAGE_USERS)
+        rule(isNew || before == null || user.canSee(before)) { "User not found" }
+        rule(user.admin || !u.admin) { "Your role does not allow this" }
+        rule(!u.admin || u.role == Role.OWNER) { "An engineering admin has full access" }
         if (isNew) {
             rule(USERNAME.matches(u.username)) { "Use 2 to 31 small letters, digits, dots or dashes for the username" }
             rule(before == null) { "The username \"${u.username}\" is already taken" }
@@ -344,7 +350,7 @@ data class SaveUser(
             rule(before != null) { "User not found" }
         }
         if (u.username == by) {
-            rule(u.active && u.role == Role.OWNER) { "You cannot remove your own owner access. Ask another owner" }
+            rule(u.active && u.role == Role.OWNER && u.admin == user.admin) { "You cannot remove your own owner access. Ask another owner" }
         }
         val files = mutableMapOf<String, String>()
         if (newTechnician != null && newTechnician.id !in db.technicians) {
@@ -379,14 +385,15 @@ data class ResetPassword(
         val target = db.users[username] ?: throw RuleException("User not found")
         if (target.password == null) return emptyMap()
         user.need(Action.MANAGE_USERS)
+        rule(user.canSee(target)) { "User not found" }
         rule(target.password == previous) { "${target.name} has just chosen a new password" }
         return mapOf(Folders.users.write(target.copy(password = null)))
     }
 }
 
 private fun User.needProfile(db: Db, of: String) {
-    rule(canSeeProfile(of)) { "Your role does not allow this" }
-    rule(of in db.users) { "User not found" }
+    val other = db.users[of] ?: throw RuleException("User not found")
+    rule(canSeeProfile(other)) { "Your role does not allow this" }
 }
 
 /** Saves the contact details of a profile. The photo and ID card have their own saves. */
@@ -444,6 +451,59 @@ data class SetIdKey(override val id: String, override val by: String, override v
         return mapOf(Folders.ID_KEY to PrettyJson.encodeToString(IdKey.serializer(), key) + "\n")
     }
 }
+
+/** A phone reporting its version, speed and crashes, for the engineering admin's home page. */
+@Serializable @SerialName("check-in")
+data class CheckIn(override val id: String, override val by: String, override val at: String, val device: Device) : Op() {
+    override val summary get() = SUMMARY
+    override fun run(db: Db, user: User): Map<String, String> {
+        rule(device.username == by) { "A phone can only report for its own user" }
+        return mapOf(Folders.devices.write(device))
+    }
+
+    companion object { const val SUMMARY = "Check in" }
+}
+
+@Serializable @SerialName("set-test-mode")
+data class SetTestMode(override val id: String, override val by: String, override val at: String, val on: Boolean) : Op() {
+    override val summary get() = if (on) "Turn test mode on" else "Go live"
+    override fun run(db: Db, user: User): Map<String, String> {
+        user.need(Action.RUN_APP)
+        return mapOf(db.settings.copy(testMode = on).file())
+    }
+}
+
+/**
+ * Clears the test data so the shop can start with its real stock. Users, profiles and work types stay.
+ * Only possible in test mode, so live data cannot be cleared by a slip.
+ */
+@Serializable @SerialName("reset-data")
+data class ResetData(
+    override val id: String, override val by: String, override val at: String,
+    /** Also clears parts, brands, models and technicians without a login. */
+    val lists: Boolean,
+) : Op() {
+    override val summary get() = "Reset to zero"
+    override fun run(db: Db, user: User): Map<String, String?> {
+        if (db.settings.resetId == id) return emptyMap()
+        user.need(Action.RUN_APP)
+        rule(db.settings.testMode) { "Turn test mode on first" }
+        val saved = db.requests.values.map { it.createdAt } + db.invoices.values.map { it.createdAt } + db.inquiries.values.map { it.createdAt } + db.movements.values.map { it.at }
+        rule(saved.none { Instant.parse(it) > Instant.parse(at) }) { "Someone has just saved something new. Check it, then reset again" }
+        val linked = db.users.values.mapNotNull { it.technicianId }.toSet()
+        val folders = buildList<Folder<*>> {
+            addAll(listOf(Folders.customers, Folders.requests, Folders.inquiries, Folders.invoices, Folders.movements))
+            if (lists) addAll(listOf(Folders.parts, Folders.brands, Folders.models, Folders.technicians))
+        }.map { it.dir + "/" }
+        val kept = linked.map(Folders.technicians::path).toSet()
+        val gone = db.files.keys.filter { path -> path !in kept && folders.any(path::startsWith) }
+        return gone.associateWith { null } +
+            (Folders.COUNTERS to PrettyJson.encodeToString(Counters.serializer(), Counters()) + "\n") +
+            db.settings.copy(resetId = id, resetAt = at).file()
+    }
+}
+
+private fun AppSettings.file() = Folders.SETTINGS to PrettyJson.encodeToString(AppSettings.serializer(), this) + "\n"
 
 /** The app checks the current password first; [previous] guards against a reset that happened meanwhile. */
 @Serializable @SerialName("change-password")

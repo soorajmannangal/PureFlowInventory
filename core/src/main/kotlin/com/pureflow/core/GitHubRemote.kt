@@ -2,11 +2,13 @@ package com.pureflow.core
 
 import java.io.IOException
 import java.security.MessageDigest
+import java.time.Instant
 import java.util.Base64
 import java.util.concurrent.TimeUnit
 import java.util.zip.ZipInputStream
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.boolean
@@ -30,9 +32,15 @@ interface Remote {
     /** Returns [known] itself when nothing has changed. */
     fun pull(known: Snapshot?): Snapshot
 
-    /** Saves [changes] as one commit on top of [base], or throws [ConflictException] if someone saved first. */
-    fun commit(base: Snapshot, changes: Map<String, String>, message: String, author: String): Snapshot
+    /** Saves [changes], where a null text removes the file, as one commit on top of [base], or throws [ConflictException] if someone saved first. */
+    fun commit(base: Snapshot, changes: Map<String, String?>, message: String, author: String): Snapshot
 }
+
+/** One save, as GitHub's history recorded it. */
+data class Save(val at: Instant, val by: String, val what: String)
+
+/** [left] of [limit] requests remain this hour, shared by every phone. */
+data class Usage(val left: Int, val limit: Int, val sizeKb: Int)
 
 class ConflictException : Exception("Someone else saved first")
 
@@ -64,12 +72,13 @@ class GitHubRemote(
         return Snapshot(head, treeSha, entries.mapValues { (path, sha) -> if (path in missing) blob(sha) else have.getValue(path) })
     }
 
-    override fun commit(base: Snapshot, changes: Map<String, String>, message: String, author: String): Snapshot {
+    override fun commit(base: Snapshot, changes: Map<String, String?>, message: String, author: String): Snapshot {
         val tree = postJson("/git/trees", buildJsonObject {
             put("base_tree", base.tree)
             put("tree", buildJsonArray {
                 for ((path, text) in changes) add(buildJsonObject {
-                    put("path", path); put("mode", "100644"); put("type", "blob"); put("content", text)
+                    put("path", path); put("mode", "100644"); put("type", "blob")
+                    if (text == null) put("sha", JsonNull) else put("content", text)
                 })
             })
         }).text("sha")
@@ -85,7 +94,29 @@ class GitHubRemote(
             if (r.code == 409 || r.code == 422) throw ConflictException()
             check(r)
         }
-        return Snapshot(commit, tree, base.files + changes)
+        return Snapshot(commit, tree, base.files.changedBy(changes))
+    }
+
+    /** Every save since [since], newest first. Reads at most 500. */
+    fun history(since: Instant): List<Save> = buildList {
+        for (page in 1..5) {
+            val batch = call(request("/commits?sha=$branch&since=$since&per_page=100&page=$page").build()).use {
+                check(it)
+                PrettyJson.parseToJsonElement(it.body.string()).jsonArray
+            }
+            for (entry in batch) {
+                val commit = entry.jsonObject.obj("commit")
+                val author = commit.obj("author")
+                val by = author.text("name")
+                add(Save(Instant.parse(author.text("date")), by, commit.text("message").lineSequence().first().removeSuffix(" ($by)")))
+            }
+            if (batch.size < 100) break
+        }
+    }
+
+    fun usage(): Usage {
+        val limits = call(request("").url("$api/rate_limit").build()).use { check(it); parse(it) }.obj("resources").obj("core")
+        return Usage(limits.text("remaining").toInt(), limits.text("limit").toInt(), getJson("").text("size").toInt())
     }
 
     private fun head(knownCommit: String?): String {

@@ -6,6 +6,7 @@ fun id() = "op-${++counter}"
 
 fun seed(filters: Int = 10): Map<String, String> = listOf(
     Folders.users.write(User("owner", "Owner", Role.OWNER)),
+    Folders.users.write(User("admin", "Sooraj", Role.OWNER, admin = true)),
     Folders.users.write(User("office", "Office", Role.ACCOUNTANT)),
     Folders.users.write(User("kiran", "Kiran", Role.TECHNICIAN, technicianId = "t1")),
     Folders.users.write(User("gone", "Gone", Role.OWNER, active = false)),

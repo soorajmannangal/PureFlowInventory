@@ -212,9 +212,9 @@ class ChartColumn(val label: String, val value: Long, val spoken: String)
 
 /** One series of columns. Tap a column to read its value; the largest is selected first. */
 @Composable
-fun ColumnChart(columns: List<ChartColumn>, modifier: Modifier = Modifier) {
+fun ColumnChart(columns: List<ChartColumn>, modifier: Modifier = Modifier, empty: String = "No sales in this period.") {
     val largest = columns.maxOfOrNull { it.value } ?: 0
-    if (largest == 0L) return Hint("No sales in this period.", modifier)
+    if (largest == 0L) return Hint(empty, modifier)
     var picked by remember(columns) { mutableIntStateOf(columns.indexOfFirst { it.value == largest }.coerceAtLeast(0)) }
     Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
         columns.getOrNull(picked)?.let { Text(it.spoken, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }

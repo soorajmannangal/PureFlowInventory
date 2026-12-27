@@ -39,7 +39,7 @@ fun InvoiceItem(s: Session, i: Invoice, title: String, onClick: (() -> Unit)? = 
 }
 
 @Composable
-fun InvoicesScreen(s: Session, go: (String) -> Unit) {
+fun InvoicesScreen(s: Session, go: (String) -> Unit, back: (() -> Unit)? = null) {
     val today = LocalDate.now()
     val month = today.withDayOfMonth(1)
     var period by rememberSaveable { mutableStateOf(Period.MONTH) }
@@ -59,7 +59,7 @@ fun InvoicesScreen(s: Session, go: (String) -> Unit) {
             s.user.canSee(i) && (q.isEmpty() || i.label.contains(q, true) || c?.name?.contains(q, true) == true || c?.phone?.contains(q) == true)
         }
     }
-    Page("Invoices", fab = {
+    Page("Invoices", back, fab = {
         if (s.can(Action.INVOICE_ANYONE)) AddButton("New invoice") { go("invoice/new") }
     }) { padding ->
         PageList(padding) {
@@ -122,7 +122,7 @@ fun InvoiceScreen(s: Session, id: String, go: (String) -> Unit, back: () -> Unit
             Panel("Details") {
                 Fact("Next service", day(i.nextServiceDate))
                 Fact("Technician", s.db.technicians[i.technicianId]?.name ?: "?")
-                Fact("Entered by", s.db.users[i.createdBy]?.name ?: i.createdBy)
+                Fact("Entered by", s.db.personName(i.createdBy, s.user))
                 Fact("Notes", i.notes)
                 i.requestId?.let { FilledTonalButton({ go("request/$it") }, Modifier.fillMaxWidth()) { Text("Open service request") } }
             }

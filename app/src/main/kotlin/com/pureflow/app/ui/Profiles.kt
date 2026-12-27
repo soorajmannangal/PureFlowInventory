@@ -38,7 +38,7 @@ private fun NotYours(back: () -> Unit) = Page("Profile", back) { padding -> Page
 @Composable
 fun ProfileScreen(s: Session, username: String, go: (String) -> Unit, back: () -> Unit) {
     val u = s.db.users[username]
-    if (u == null || !s.user.canSeeProfile(username)) return NotYours(back)
+    if (u == null || !s.user.canSeeProfile(u)) return NotYours(back)
     val p = s.db.profile(username)
     val self = username == s.user.username
     var removing by remember { mutableStateOf(false) }
@@ -83,7 +83,7 @@ fun ProfileScreen(s: Session, username: String, go: (String) -> Unit, back: () -
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Ic(R.drawable.ic_lock, 18.dp, MaterialTheme.colorScheme.onSurfaceVariant)
-                    Hint("ID cards are locked before they are saved. Only the owners' phones can open them.")
+                    Hint("ID cards are locked before they are saved. Only the owners and PureFlow support can open them.")
                 }
             }
         }
@@ -108,7 +108,7 @@ private fun ProfileHeader(u: User, p: Profile, onPhoto: () -> Unit) = Column(
     Spacer(Modifier.height(4.dp))
     Text(u.name, color = OnHeader, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold)
     Text("Username ${u.username}", color = OnHeaderSoft, style = MaterialTheme.typography.bodyMedium)
-    RoleChip(u.role)
+    RoleChip(u)
 }
 
 private val cardBrush = Brush.linearGradient(listOf(Color(0xFF4C3FA0), Color(0xFF7A4F9E), Color(0xFFB0607F)))
@@ -153,14 +153,15 @@ private fun EmptySlot(title: String, detail: String, icon: Int, onClick: () -> U
 
 @Composable
 fun ProfileFormScreen(s: Session, username: String, back: () -> Unit) {
-    if (!s.user.canSeeProfile(username)) return NotYours(back)
+    val u = s.db.users[username]
+    if (u == null || !s.user.canSeeProfile(u)) return NotYours(back)
     val opId = remember { newId() }
     val before = remember { s.db.profile(username) }
-    var phone by remember { mutableStateOf(before.phone.ifBlank { s.db.technicians[s.db.users[username]?.technicianId]?.phone ?: "" }) }
+    var phone by remember { mutableStateOf(before.phone.ifBlank { s.db.technicians[u.technicianId]?.phone ?: "" }) }
     var address by remember { mutableStateOf(before.address) }
     var emergencyName by remember { mutableStateOf(before.emergencyName) }
     var emergencyPhone by remember { mutableStateOf(before.emergencyPhone) }
-    Page("Contact details", back, s.db.users[username]?.name, bottom = {
+    Page("Contact details", back, u.name, bottom = {
         SaveButton("Save details", s, if (phoneKey(phone).length < 6) "Enter the phone number" else null) {
             s.save(SaveProfile(opId, s.user.username, nowIso(), Profile(username, phone, address, emergencyName, emergencyPhone)), back)
         }
@@ -186,7 +187,8 @@ private fun numberProblem(type: IdType, number: String): String? = when {
 
 @Composable
 fun IdCardFormScreen(s: Session, username: String, back: () -> Unit) {
-    if (!s.user.canSeeProfile(username)) return NotYours(back)
+    val u = s.db.users[username]
+    if (u == null || !s.user.canSeeProfile(u)) return NotYours(back)
     NoScreenshots()
     val opId = remember { newId() }
     val key = s.db.idKey
@@ -198,7 +200,7 @@ fun IdCardFormScreen(s: Session, username: String, back: () -> Unit) {
     val pickFront = rememberPicturePicker("Front of the card", PictureSize.ID_CARD) { front = it }
     val pickBack = rememberPicturePicker("Back of the card", PictureSize.ID_CARD) { backSide = it }
     val problem = numberProblem(type, number)
-    Page("ID card", back, s.db.users[username]?.name, bottom = if (key == null) null else ({
+    Page("ID card", back, u.name, bottom = if (key == null) null else ({
         SaveButton("Lock and save", s, problem ?: if (front == null) "Add a photo of the front" else null) {
             val sealed = IdVault.seal(key, username, IdCardContent(number, front!!, backSide))
             s.save(SaveIdCard(opId, s.user.username, nowIso(), IdCard(username, key.id, sealed), type, number.takeLast(4)), back)
@@ -218,7 +220,7 @@ fun IdCardFormScreen(s: Session, username: String, back: () -> Unit) {
                 Slot("Back (optional)", backSide, pickBack)
             }
             Panel {
-                Item("Only owners can open this card", "It is locked on this phone before it is saved. Others see only the last 4 characters.", leading = { IconTile(R.drawable.ic_lock, Tone.GOOD) })
+                Item("Only owners and PureFlow support can open this", "It is locked on this phone before it is saved. Others see only the last 4 characters.", leading = { IconTile(R.drawable.ic_lock, Tone.GOOD) })
             }
         }
     }
@@ -236,12 +238,13 @@ private fun Slot(title: String, picture: String?, onPick: () -> Unit) {
 /** The card itself, opened with the secret on this owner's phone. */
 @Composable
 fun IdCardScreen(s: Session, username: String, back: () -> Unit) {
-    if (!s.can(Action.MANAGE_USERS)) return NotYours(back)
+    val u = s.db.users[username]
+    if (u == null || !s.can(Action.MANAGE_USERS) || !s.user.canSeeProfile(u)) return NotYours(back)
     NoScreenshots()
     var restarting by remember { mutableStateOf(false) }
     val card = remember(s.db, username) { s.db.idCard(username) }
     val profile = s.db.profile(username)
-    val name = s.db.users[username]?.name ?: username
+    val name = u.name
     val secret = s.idSecret.takeIf { IdVault.fits(it, s.db.idKey) }
     // Null while opening; a failed result means the card cannot be opened.
     val opened by produceState<Result<IdCardContent>?>(null, card, secret) {
@@ -253,7 +256,7 @@ fun IdCardScreen(s: Session, username: String, back: () -> Unit) {
         PageColumn(padding) {
             if (card == null) return@PageColumn Hint("There is no ID card to show.")
             if (secret == null) {
-                Empty(R.drawable.ic_lock, "This phone cannot open ID cards yet", "Ask another owner to open Users, choose your name and tap Set up their phone. Then scan the code they show.", "Scan setup code", s.scanCode)
+                Empty(R.drawable.ic_lock, "This phone cannot open ID cards yet", "Ask another owner to open Users, choose your name and tap Set up their phone. Then scan the code on their screen; a code sent as a message cannot open ID cards.", "Scan setup code", s.scanCode)
                 TextButton({ restarting = true }, Modifier.align(Alignment.CenterHorizontally)) { Text("No other owner can open them") }
                 return@PageColumn
             }

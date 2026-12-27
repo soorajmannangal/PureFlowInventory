@@ -57,7 +57,9 @@ class MainActivity : ComponentActivity() {
         val username = vm.username
         if (sync == null || username == null) return SetupScreen(snackbar, vm.busy, ::scan, vm::setUp, vm::setUpWithKey)
         val user = sync.db.users[username]
-        LaunchedEffect(user, vm.signedIn, sync.db.idKey == null, sync.syncing) { if (user != null && vm.signedIn) vm.ensureIdKey(user) }
+        LaunchedEffect(user, vm.signedIn, sync.db.idKey == null, sync.syncing) { 
+            if (user != null && user.active && vm.signedIn) { vm.ensureIdKey(user); vm.reportPhone(user) }
+        }
         when {
             !sync.loaded -> LoadingScreen(snackbar, sync, vm::refresh, ::scan, vm::setUp)
             user == null || !user.active -> LockedScreen(snackbar, username, vm::refresh)
@@ -66,7 +68,7 @@ class MainActivity : ComponentActivity() {
             else -> MainScreen(
                 Session(sync, user, vm.busy, vm.repo, vm::save, vm::dismiss, vm::refresh, vm::signOut,
                     { now, next, done -> vm.changePassword(user, now, next, done) },
-                    vm.version, vm.update, ::installUpdate, { vm.checkForUpdate(asked = true) }, ::shareApp, vm::setupCode, vm.idSecret, { vm.replaceIdKey(user) }, ::scan),
+                    vm.version, vm.update, ::installUpdate, { vm.checkForUpdate(asked = true) }, ::shareApp, vm::setupCode, vm.idSecret, { vm.replaceIdKey(user) }, ::scan, vm.health, vm::loadHealth),
                 snackbar,
             )
         }

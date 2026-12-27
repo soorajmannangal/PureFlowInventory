@@ -25,9 +25,16 @@ data class SetupCode(
         private const val PREFIX = "PF1."
         private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
 
+        /** Finds the code in [text], which may be the whole message it was sent in. */
         fun parse(text: String): SetupCode? {
-            val body = text.filterNot { it.isWhitespace() }
-            if (!body.startsWith(PREFIX)) return null
+            val start = text.indexOf(PREFIX)
+            if (start < 0) return null
+            val rest = text.substring(start)
+            // Some apps break a long code over several lines, others add words after it.
+            return decode(rest.filterNot { it.isWhitespace() }) ?: decode(rest.takeWhile { !it.isWhitespace() })
+        }
+
+        private fun decode(body: String): SetupCode? {
             return try {
                 val bytes = Base64.getUrlDecoder().decode(body.removePrefix(PREFIX))
                 json.decodeFromString(serializer(), bytes.decodeToString())

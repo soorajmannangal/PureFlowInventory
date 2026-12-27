@@ -32,7 +32,7 @@ class StartTest {
     @Test fun `a new phone asks for a setup code and refuses a wrong one`() {
         rule.waitUntil(10_000) { rule.onAllNodesWithText("Scan setup code").fetchSemanticsNodes().isNotEmpty() }
         rule.onNode(hasSetTextAction()).performTextInput("hello")
-        rule.onNodeWithText("Use pasted code").performClick()
+        rule.onNodeWithText("Use typed code").performClick()
         rule.waitUntil(10_000) { rule.onAllNodesWithText("That is not a PureFlow setup code").fetchSemanticsNodes().isNotEmpty() }
     }
 }

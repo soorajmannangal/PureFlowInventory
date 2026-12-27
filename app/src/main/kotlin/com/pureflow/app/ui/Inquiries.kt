@@ -92,7 +92,7 @@ fun InquiryScreen(s: Session, id: String, go: (String) -> Unit, back: () -> Unit
                 Fact("Interested in", q.interest)
                 Fact("Notes", q.notes)
                 Fact("Call again", q.followUpDate?.let(::day) ?: "")
-                Fact("Entered by", s.db.users[q.createdBy]?.name ?: q.createdBy)
+                Fact("Entered by", s.db.personName(q.createdBy, s.user))
                 Fact("Closed", q.closedAt?.let(::time) ?: "")
                 Fact("Reason", q.lostReason ?: "")
             }

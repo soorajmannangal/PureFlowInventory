@@ -163,6 +163,52 @@ class OpsTest {
         run(SetInquiryStatus(id(), "office", AT, "q1", InquiryStatus.SOLD)); assertEquals(InquiryStatus.SOLD, db.inquiries.getValue("q1").status)
     }
 
+    @Test fun `engineering admin is out of an owner's reach`() {
+        val admin = db.users.getValue("admin"); val hash = PasswordHash("s", 1, "h")
+        run(ChangePassword(id(), "admin", AT, null, hash))
+        assertContains(refused(user(admin.copy(active = false), false)), "not found")
+        assertContains(refused(ResetPassword(id(), "owner", AT, "admin", hash)), "not found")
+        assertContains(refused(SaveProfile(id(), "owner", AT, Profile("admin", "9847000001"))), "role")
+        assertContains(refused(user(User("me2", "Me", Role.OWNER, admin = true), true)), "role")
+        assertContains(refused(user(db.users.getValue("owner").copy(admin = true), false)), "role")
+        assertEquals("PureFlow support", db.personName("admin", db.users.getValue("owner"))); assertEquals("Owner", db.personName("owner", admin))
+        assertFalse(db.users.getValue("owner").can(Action.RUN_APP)); assertTrue(admin.can(Action.RUN_APP) && admin.can(Action.CANCEL_INVOICE))
+        assertContains(refused(user(admin.copy(admin = false), false, by = "admin")), "own owner access")
+        run(user(db.users.getValue("owner").copy(active = false), false, by = "admin")); assertFalse(db.users.getValue("owner").active)
+        assertNotNull(db.users.getValue("admin").password)
+    }
+
+    @Test fun `reset needs test mode, keeps people and runs once`() {
+        run(invoice(qty = 2)); run(SaveInquiry("q", "office", AT, Inquiry("q", "B", "9847055555", createdBy = "", createdAt = ""), true))
+        assertContains(refused(ResetData(id(), "admin", AT, false)), "test mode"); assertContains(refused(SetTestMode(id(), "owner", AT, true)), "role")
+        run(SetTestMode(id(), "admin", AT, true)); assertContains(refused(ResetData(id(), "owner", AT, false)), "role")
+        assertContains(refused(ResetData(id(), "admin", "2026-12-27T09:00:00Z", false)), "just saved")
+        val reset = ResetData(id(), "admin", AT, true); run(reset)
+        for (gone in listOf(db.invoices, db.customers, db.inquiries, db.movements, db.parts, db.brands, db.models)) assertEquals(emptyMap(), gone)
+        assertEquals(setOf("t1"), db.technicians.keys, "Kiran has a login, so stays"); assertEquals(5, db.users.size); assertEquals(1, db.workTypes.size)
+        assertEquals(1, db.nextInvoiceNumber); assertTrue(db.settings.testMode)
+        run(SavePart("p1", "owner", AT, Part("p1", "Real filter"), 40)); assertEquals(emptyMap(), reset.apply(db)); assertEquals(40, db.stock("p1"))
+    }
+
+    @Test fun `performance counts each person's own work`() {
+        val day = java.time.LocalDate.parse(AT.take(10)); val utc = java.time.ZoneOffset.UTC
+        run(invoice(qty = 2)); run(SaveInquiry("q", "office", AT, Inquiry("q", "B", "9847055555", createdBy = "", createdAt = ""), true))
+        run(SetInquiryStatus(id(), "office", AT, "q", InquiryStatus.SOLD))
+        val made = db.invoices.values.single()
+        val tech = db.team(db.users.getValue("owner")).single { it.technicianId == made.technicianId }
+        val date = java.time.LocalDate.parse(made.date)
+        db.performance(tech, date, date, utc).let { assertEquals(1, it.jobs.size); assertEquals(mapOf(date to 1), it.perDay) }
+        assertEquals(0, db.performance(tech, date.minusDays(9), date.minusDays(1), utc).jobs.size)
+        db.performance(db.users.getValue("office"), day, day, utc).let { assertEquals(listOf(1, 1), listOf(it.inquiries, it.sold)) }
+        assertTrue(db.team(db.users.getValue("owner")).none { it.role == Role.OWNER })
+    }
+
+    @Test fun `a phone reports only for its own user`() {
+        fun d(u: String) = Device("d1", u, "2.4.0", 6, "Pixel", "16", AT)
+        run(CheckIn(id(), "kiran", AT, d("kiran"))); assertEquals("kiran", db.devices.getValue("d1").username)
+        assertContains(refused(CheckIn(id(), "kiran", AT, d("office"))), "own user")
+    }
+
     @Test fun `password hashing`() {
         val h = Passwords.hash("correct horse", 1000)
         assertTrue(Passwords.matches("correct horse", h))
@@ -172,6 +218,12 @@ class OpsTest {
 
     @Test fun `damaged file is reported, not ignored`() {
         assertEquals(listOf("data/movements/x.json"), Db(seed() + ("data/movements/x.json" to "{oops")).unreadable)
+    }
+
+    @Test fun `setup code inside a message`() {
+        val code = SetupCode("a/b", username = "kiran", token = "tok")
+        assertEquals(code, SetupCode.parse("Hello Kiran,\n1. Install it: https://example.com/x.apk\n\n${code.encode()}"))
+        assertEquals(code, SetupCode.parse("Your code: ${code.encode()} (keep it private)"))
     }
 
     @Test fun `setup code`() {

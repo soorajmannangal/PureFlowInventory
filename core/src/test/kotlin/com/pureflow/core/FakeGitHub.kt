@@ -75,8 +75,17 @@ class FakeGitHub(private val dir: File, seed: Map<String, String>) : AutoCloseab
                 }
                 x.sendResponseHeaders(200, out.size().toLong()); x.responseBody.use { it.write(out.toByteArray()) }
             }
+            path == "/commits" -> {
+                val rows = git("log", "--format=%an%x09%aI%x09%s", "main").lines().map { row ->
+                    val (name, date, message) = row.split("\t")
+                    buildJsonObject { put("commit", buildJsonObject { put("message", message); put("author", buildJsonObject { put("name", name); put("date", date) }) }) }
+                }
+                reply(x, 200, JsonArray(rows).toString())
+            }
+            path == "/rate_limit" -> reply(x, 200, """{"resources":{"core":{"limit":5000,"remaining":4990}}}""")
+            path == "" -> reply(x, 200, """{"size":12}""")
             path == "/git/trees" -> {
-                val files = body.getValue("tree").jsonArray.associate { it.jsonObject.s("path") to it.jsonObject.s("content") }
+                val files = body.getValue("tree").jsonArray.associate { it.jsonObject.s("path") to it.jsonObject["content"]?.jsonPrimitive?.content }
                 reply(x, 201, """{"sha":"${writeTree(body.s("base_tree"), files)}"}""")
             }
             path == "/git/commits" -> {
@@ -104,11 +113,12 @@ class FakeGitHub(private val dir: File, seed: Map<String, String>) : AutoCloseab
         val b = text.toByteArray(); x.sendResponseHeaders(code, b.size.toLong()); x.responseBody.use { it.write(b) }
     }
 
-    private fun writeTree(base: String?, files: Map<String, String>): String {
+    private fun writeTree(base: String?, files: Map<String, String?>): String {
         val index = File.createTempFile("index", "", dir).also { it.delete() }
         val env = mapOf("GIT_INDEX_FILE" to index.path)
         if (base != null) gitBytes(null, "read-tree", base, env = env)
         val lines = files.entries.joinToString("") { (p, t) ->
+            if (t == null) "0 ${"0".repeat(40)}\t$p\n" else
             "100644 ${gitBytes(t.toByteArray(), "hash-object", "-w", "--stdin").decodeToString().trim()}\t$p\n"
         }
         gitBytes(lines.toByteArray(), "update-index", "--add", "--index-info", env = env)
