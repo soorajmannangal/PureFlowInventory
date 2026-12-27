@@ -1,7 +1,7 @@
 {
-  "versionCode": 5,
-  "versionName": "2.3.0",
-  "file": "pureflow-2.3.0.apk",
-  "sha256": "84ecd8bd27450eccb4d40bcbce0cae97f7513b6a979a26a405fe26ed10bd98f4",
-  "notes": "Profiles: photo, phone number and a locked ID card for everyone"
+  "versionCode": 6,
+  "versionName": "2.4.0",
+  "file": "pureflow-2.4.0.apk",
+  "sha256": "931556916e406539d927c1a91ee09bfa9a171e6b68067455c172e8a5f98079e9",
+  "notes": "A home page for each role, team performance, test mode, sending setup codes, and steadier updates"
 }
