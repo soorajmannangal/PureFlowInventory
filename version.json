@@ -1,7 +1,7 @@
 {
-  "versionCode": 6,
-  "versionName": "2.4.0",
-  "file": "pureflow-2.4.0.apk",
-  "sha256": "931556916e406539d927c1a91ee09bfa9a171e6b68067455c172e8a5f98079e9",
-  "notes": "A home page for each role, team performance, test mode, sending setup codes, and steadier updates"
+  "versionCode": 7,
+  "versionName": "2.5.0",
+  "file": "pureflow-2.5.0.apk",
+  "sha256": "ddb9dff226657bcde44c3113204ad853603fb095cebe18275052396fe85fa4f1",
+  "notes": "Messages between users, with read ticks and notifications"
 }
