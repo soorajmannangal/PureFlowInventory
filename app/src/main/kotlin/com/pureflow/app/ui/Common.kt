@@ -50,6 +50,7 @@ class Session(
     val update: UpdateState?,
     val installUpdate: () -> Unit,
     val checkForUpdate: () -> Unit,
+    val shareApp: () -> Unit,
 ) {
     val db get() = sync.db
     fun can(action: Action) = user.can(action)

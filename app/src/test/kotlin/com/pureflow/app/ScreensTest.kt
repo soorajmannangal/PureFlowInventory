@@ -26,6 +26,7 @@ class ScreensTest {
     private val today = LocalDate.now()
     private var db by mutableStateOf(Db(emptyMap()))
     private var updateTaps = 0
+    private var shareTaps = 0
     private var lastError: String? = null
 
     init {
@@ -55,7 +56,7 @@ class ScreensTest {
             MainScreen(
                 Session(SyncState(db, true, pending, emptyList(), offline = offline), db.users.getValue(username), false, "o/data",
                     { op, done -> try { apply(op); lastError = null; done() } catch (e: RuleException) { lastError = e.message } },
-                    {}, {}, {}, { _, _, _ -> }, "2.0.0", update, { updateTaps++ }, {}),
+                    {}, {}, {}, { _, _, _ -> }, "2.0.0", update, { updateTaps++ }, {}, { shareTaps++ }),
                 remember { SnackbarHostState() }, start,
             )
         } }
@@ -131,6 +132,7 @@ class ScreensTest {
         tap("Invoices"); rule.onNodeWithText("Total sales").assertDoesNotExist()
         tap("Stock"); rule.onNodeWithText("New part").assertDoesNotExist()
         tap("More")
+        tap("Share the app"); assertEquals(1, shareTaps)
         for (hidden in listOf("Customers", "Brands", "Stock movements", "Set up a staff phone")) rule.onNodeWithText(hidden).assertDoesNotExist()
     }
 

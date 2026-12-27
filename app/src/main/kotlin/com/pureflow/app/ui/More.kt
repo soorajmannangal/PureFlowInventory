@@ -24,6 +24,7 @@ fun MoreScreen(s: Session, go: (String) -> Unit) = Page("More") { padding ->
         if (s.can(Action.EDIT_LISTS)) items(ListKind.entries) { k -> RecordRow(k.title, "Add or edit") { go("lists/$k") } }
         if (s.can(Action.MAKE_SETUP_CODE)) item { RecordRow("Set up a staff phone", "Make a code for someone to scan") { go("setup-code") } }
         item { RecordRow("Change password", "") { go("password") } }
+        item { RecordRow("Share the app", "Send PureFlow to another phone", onClick = s.shareApp) }
         item { RecordRow("Check for updates", "You have version ${s.version}", onClick = s.checkForUpdate) }
         if (s.update != null) item { Box(Modifier.padding(16.dp)) { UpdateCard(s) } }
         item {

@@ -19,8 +19,11 @@ import com.google.mlkit.vision.barcode.common.Barcode
 import com.google.mlkit.vision.codescanner.GmsBarcodeScannerOptions
 import com.google.mlkit.vision.codescanner.GmsBarcodeScanning
 import com.pureflow.app.ui.*
+import java.io.IOException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 class MainActivity : ComponentActivity() {
     private val vm: AppViewModel by viewModels()
@@ -59,7 +62,7 @@ class MainActivity : ComponentActivity() {
             else -> MainScreen(
                 Session(sync, user, vm.busy, vm.repo, vm::save, vm::dismiss, vm::refresh, vm::signOut,
                     { now, next, done -> vm.changePassword(user, now, next, done) },
-                    vm.version, vm.update, ::installUpdate, { vm.checkForUpdate(asked = true) }),
+                    vm.version, vm.update, ::installUpdate, { vm.checkForUpdate(asked = true) }, ::shareApp),
                 snackbar,
             )
         }
@@ -73,6 +76,16 @@ class MainActivity : ComponentActivity() {
     private fun installUpdate() {
         if (packageManager.canRequestPackageInstalls()) return vm.installUpdate()
         allowInstalls.launch(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.fromParts("package", packageName, null)))
+    }
+
+    private fun shareApp() {
+        lifecycleScope.launch {
+            try {
+                startActivity(withContext(Dispatchers.IO) { ShareApp.prepare(this@MainActivity, vm.version) })
+            } catch (e: IOException) {
+                vm.say("Could not prepare the app for sharing. Check the free space on the phone")
+            }
+        }
     }
 
     private fun scan() {
