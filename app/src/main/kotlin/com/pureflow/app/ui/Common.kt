@@ -1,19 +1,19 @@
 package com.pureflow.app.ui
 
+import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
-import androidx.compose.foundation.clickable
+import android.widget.Toast
+import androidx.compose.foundation.background
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Call
-import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -23,7 +23,9 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.pureflow.app.R
 import com.pureflow.app.UpdateState
 import com.pureflow.core.*
 import java.math.BigDecimal
@@ -33,6 +35,7 @@ import java.time.LocalDate
 import java.time.ZoneId
 import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
+import java.time.temporal.ChronoUnit
 import java.util.Locale
 
 /** What a signed-in screen can see and do. */
@@ -51,19 +54,28 @@ class Session(
     val installUpdate: () -> Unit,
     val checkForUpdate: () -> Unit,
     val shareApp: () -> Unit,
+    /** A setup code for someone else that reuses this phone's own key. */
+    val codeWithMyKey: (username: String) -> String?,
 ) {
     val db get() = sync.db
     fun can(action: Action) = user.can(action)
 }
 
 private val Light = lightColorScheme(
-    primary = Color(0xFF00658F), primaryContainer = Color(0xFFC7E7FF), onPrimaryContainer = Color(0xFF001E2E),
-    secondaryContainer = Color(0xFFD2E5F5), onSecondaryContainer = Color(0xFF0B1D29),
-    background = Color(0xFFF8FAFD), surface = Color(0xFFF8FAFD), surfaceContainer = Color(0xFFEBF1F6),
-    surfaceContainerHigh = Color(0xFFE6ECF1), surfaceVariant = Color(0xFFDDE3EA),
+    primary = Color(0xFF00658A), onPrimary = Color.White, primaryContainer = Color(0xFFCBE9F8), onPrimaryContainer = Color(0xFF00344A),
+    secondaryContainer = Color(0xFFDCF0FA), onSecondaryContainer = Color(0xFF00415C),
+    background = Color(0xFFF1F5F8), surface = Color(0xFFF1F5F8), onSurface = Color(0xFF14212A), onSurfaceVariant = Color(0xFF50616D),
+    surfaceContainerLowest = Color.White, surfaceContainerLow = Color(0xFFF8FAFC), surfaceContainer = Color(0xFFE6EDF2),
+    surfaceContainerHigh = Color.White, surfaceContainerHighest = Color(0xFFDFE7ED), surfaceVariant = Color(0xFFDFE7ED),
+    outline = Color(0xFF7D8E9A), outlineVariant = Color(0xFFD5DEE4),
 )
 private val Dark = darkColorScheme(
-    primary = Color(0xFF85CFFF), onPrimary = Color(0xFF00344C), primaryContainer = Color(0xFF004C6D), onPrimaryContainer = Color(0xFFC7E7FF),
+    primary = Color(0xFF7CCBF0), onPrimary = Color(0xFF00344A), primaryContainer = Color(0xFF0B4A66), onPrimaryContainer = Color(0xFFCBE9F8),
+    secondaryContainer = Color(0xFF0B3F57), onSecondaryContainer = Color(0xFFCBE9F8),
+    background = Color(0xFF0D1519), surface = Color(0xFF0D1519), onSurface = Color(0xFFE1E8ED), onSurfaceVariant = Color(0xFFA9B8C2),
+    surfaceContainerLowest = Color(0xFF172127), surfaceContainerLow = Color(0xFF172127), surfaceContainer = Color(0xFF1D282F),
+    surfaceContainerHigh = Color(0xFF1D282F), surfaceContainerHighest = Color(0xFF27343C), surfaceVariant = Color(0xFF27343C),
+    outline = Color(0xFF7F909B), outlineVariant = Color(0xFF2F3D46),
 )
 
 @Composable
@@ -73,6 +85,10 @@ fun PureFlowTheme(content: @Composable () -> Unit) =
 private val dayFormat = DateTimeFormatter.ofPattern("d MMM yyyy", Locale.ENGLISH)
 private val timeFormat = DateTimeFormatter.ofPattern("d MMM yyyy, h:mm a", Locale.ENGLISH)
 fun day(isoDate: String): String = LocalDate.parse(isoDate).format(dayFormat)
+fun daysFromToday(isoDate: String): Long = ChronoUnit.DAYS.between(LocalDate.now(), LocalDate.parse(isoDate))
+fun ago(isoDate: String): String = when (val d = -daysFromToday(isoDate)) {
+    0L -> "Today"; 1L -> "Yesterday"; in 2L..30L -> "$d days ago"; else -> day(isoDate)
+}
 fun time(isoInstant: String): String = Instant.parse(isoInstant).atZone(ZoneId.systemDefault()).format(timeFormat)
 
 fun rupees(paise: Long): String {
@@ -88,42 +104,84 @@ fun paise(text: String): Long? = try {
     null
 }
 
-fun Context.dial(phone: String) {
-    val intent = Intent(Intent.ACTION_DIAL, Uri.fromParts("tel", phone, null))
-    if (intent.resolveActivity(packageManager) != null) startActivity(intent)
+private fun Context.open(intent: Intent) = try {
+    startActivity(intent)
+} catch (e: ActivityNotFoundException) {
+    Toast.makeText(this, "No app on this phone can open that", Toast.LENGTH_SHORT).show()
 }
+
+fun Context.dial(phone: String) = open(Intent(Intent.ACTION_DIAL, Uri.fromParts("tel", phone, null)))
+fun Context.openLink(url: String) = open(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
 
 @Composable
 fun CallButton(phone: String) {
     val context = LocalContext.current
-    IconButton(onClick = { context.dial(phone) }) {
-        Icon(Icons.Default.Call, "Call $phone", tint = MaterialTheme.colorScheme.primary)
+    FilledTonalIconButton({ context.dial(phone) }) { Ic(R.drawable.ic_call, 20.dp, label = "Call $phone") }
+}
+
+/** Call, message and find a customer. Ten-digit numbers are taken as Indian for WhatsApp. */
+@Composable
+fun ContactRow(phone: String, address: String = "") {
+    val context = LocalContext.current
+    val digits = phone.filter { it.isDigit() }
+    @Composable
+    fun RowScope.button(icon: Int, text: String, onClick: () -> Unit) =
+        FilledTonalButton(onClick, Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 8.dp)) {
+            Ic(icon, 18.dp); Spacer(Modifier.width(6.dp)); Text(text, maxLines = 1)
+        }
+    if (digits.isEmpty() && address.isBlank()) return
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (digits.isNotEmpty()) {
+            button(R.drawable.ic_call, "Call") { context.dial(phone) }
+            button(R.drawable.ic_chat, "WhatsApp") { context.openLink("https://wa.me/" + if (digits.length == 10) "91$digits" else digits) }
+        }
+        if (address.isNotBlank()) button(R.drawable.ic_place, "Map") { context.openLink("geo:0,0?q=" + Uri.encode(address)) }
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+/** Every page: a title on the water-blue header, then content. [bottom] stays in reach of the thumb. */
 @Composable
 fun Page(
-    title: String, onBack: (() -> Unit)? = null, actions: @Composable RowScope.() -> Unit = {},
-    fab: @Composable () -> Unit = {}, content: @Composable (PaddingValues) -> Unit,
+    title: String, onBack: (() -> Unit)? = null, subtitle: String? = null, actions: @Composable RowScope.() -> Unit = {},
+    fab: @Composable () -> Unit = {}, bottom: (@Composable ColumnScope.() -> Unit)? = null, content: @Composable (PaddingValues) -> Unit,
 ) = Scaffold(
     topBar = {
-        TopAppBar(
-            title = { Text(title) },
-            navigationIcon = { if (onBack != null) IconButton(onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") } },
-            actions = actions,
-        )
+        Row(
+            Modifier.fillMaxWidth().background(HeaderBrush).statusBarsPadding().heightIn(min = 64.dp).padding(start = if (onBack == null) 20.dp else 4.dp, end = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            CompositionLocalProvider(LocalContentColor provides OnHeader) {
+                if (onBack != null) IconButton(onBack) { Ic(R.drawable.ic_arrow_back, label = "Back") }
+                Column(Modifier.weight(1f).padding(vertical = 8.dp)) {
+                    Text(title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    if (subtitle != null) Text(subtitle, style = MaterialTheme.typography.bodySmall, color = OnHeaderSoft)
+                }
+                actions()
+            }
+        }
+    },
+    bottomBar = {
+        if (bottom != null) Surface(color = MaterialTheme.colorScheme.surfaceContainerLowest, shadowElevation = 8.dp) {
+            Column(Modifier.fillMaxWidth().imePadding().padding(16.dp, 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp), content = bottom)
+        }
     },
     floatingActionButton = fab,
     contentWindowInsets = WindowInsets(0),
     content = content,
 )
 
-/** A scrolling column for forms and details; it stays above the keyboard. */
+/** A scrolling column of panels, for forms and details. */
 @Composable
 fun PageColumn(padding: PaddingValues, content: @Composable ColumnScope.() -> Unit) = Column(
-    Modifier.padding(padding).imePadding().fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
+    Modifier.padding(padding).consumeWindowInsets(padding).imePadding().fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
     verticalArrangement = Arrangement.spacedBy(12.dp), content = content,
+)
+
+/** A scrolling list of cards. Leaves room for the add button. */
+@Composable
+fun PageList(padding: PaddingValues, content: LazyListScope.() -> Unit) = LazyColumn(
+    Modifier.padding(padding).fillMaxSize(), contentPadding = PaddingValues(16.dp, 16.dp, 16.dp, 96.dp),
+    verticalArrangement = Arrangement.spacedBy(10.dp), content = content,
 )
 
 @Composable
@@ -142,40 +200,20 @@ fun Fact(label: String, value: String) {
     }
 }
 
-/** One record in a list. */
-@Composable
-fun RecordRow(title: String, detail: String, end: String = "", note: String? = null, warn: Boolean = false, phone: String? = null, onClick: (() -> Unit)? = null) {
-    ListItem(
-        headlineContent = { Text(title) },
-        supportingContent = {
-            Column {
-                if (detail.isNotEmpty()) Text(detail)
-                if (note != null) Text(note, color = if (warn) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary)
-            }
-        },
-        trailingContent = {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                if (end.isNotEmpty()) Text(end, style = MaterialTheme.typography.titleMedium)
-                if (phone != null) CallButton(phone)
-            }
-        },
-        modifier = if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier,
-    )
-    HorizontalDivider()
-}
-
 @Composable
 fun Field(
     label: String, value: String, onChange: (String) -> Unit, keyboard: KeyboardType = KeyboardType.Text,
     lines: Int = 1, error: String? = null, enabled: Boolean = true,
 ) = OutlinedTextField(
-    value, onChange, Modifier.fillMaxWidth(), label = { Text(label) }, singleLine = lines == 1, minLines = lines, enabled = enabled,
+    value, onChange, Modifier.fillMaxWidth(), label = { Text(label) }, shape = FieldShape, singleLine = lines == 1, minLines = lines, enabled = enabled,
     isError = error != null, supportingText = error?.let { { Text(it) } },
     keyboardOptions = KeyboardOptions(
         keyboardType = keyboard,
         capitalization = if (keyboard == KeyboardType.Text) KeyboardCapitalization.Sentences else KeyboardCapitalization.None,
     ),
 )
+
+val FieldShape = RoundedCornerShape(14.dp)
 
 /** A dropdown of records. */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -184,8 +222,9 @@ fun <T> Picker(label: String, options: List<T>, selected: T?, text: (T) -> Strin
     var open by remember { mutableStateOf(false) }
     ExposedDropdownMenuBox(open, { open = it && enabled }) {
         OutlinedTextField(
-            selected?.let(text) ?: "", {}, Modifier.fillMaxWidth().menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable, enabled),
-            readOnly = true, enabled = enabled, singleLine = true, label = { Text(label) },
+            // A list may offer null as a choice of its own, such as "None".
+            if (selected == null && options.any { it == null }) text(options.first { it == null }) else selected?.let(text) ?: "", {}, Modifier.fillMaxWidth().menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable, enabled),
+            shape = FieldShape, readOnly = true, enabled = enabled, singleLine = true, label = { Text(label) },
             trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(open) },
         )
         ExposedDropdownMenu(open, { open = false }) {
@@ -199,10 +238,14 @@ fun <T> Picker(label: String, options: List<T>, selected: T?, text: (T) -> Strin
 @Composable
 fun DateField(label: String, date: LocalDate, modifier: Modifier = Modifier, onPick: (LocalDate) -> Unit) {
     var open by remember { mutableStateOf(false) }
-    OutlinedButton({ open = true }, modifier) {
-        Icon(Icons.Default.DateRange, null, Modifier.size(18.dp))
-        Spacer(Modifier.width(8.dp))
-        Text("$label ${date.format(dayFormat)}", maxLines = 1)
+    Surface({ open = true }, modifier, shape = FieldShape, color = MaterialTheme.colorScheme.surfaceContainer) {
+        Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Ic(R.drawable.ic_calendar_month, 20.dp, MaterialTheme.colorScheme.primary)
+            Column {
+                Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(date.format(dayFormat), style = MaterialTheme.typography.bodyLarge, maxLines = 1)
+            }
+        }
     }
     if (open) {
         val state = rememberDatePickerState(date.atStartOfDay().toInstant(ZoneOffset.UTC).toEpochMilli())
@@ -222,22 +265,32 @@ fun DateField(label: String, date: LocalDate, modifier: Modifier = Modifier, onP
 @Composable
 fun DateRange(from: LocalDate, to: LocalDate, onChange: (LocalDate, LocalDate) -> Unit) =
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        DateField("", from, Modifier.weight(1f)) { onChange(it, maxOf(it, to)) }
-        DateField("to", to, Modifier.weight(1f)) { onChange(minOf(from, it), it) }
+        DateField("From", from, Modifier.weight(1f)) { onChange(it, maxOf(it, to)) }
+        DateField("To", to, Modifier.weight(1f)) { onChange(minOf(from, it), it) }
     }
 
+/** The main action of a page. While something is missing it says what, instead of only being grey. */
 @Composable
-fun SaveButton(text: String, s: Session, enabled: Boolean = true, onClick: () -> Unit) =
-    Button(onClick, Modifier.fillMaxWidth().heightIn(min = 52.dp), enabled = enabled && !s.busy) {
-        if (s.busy) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp) else Text(text)
+fun SaveButton(text: String, s: Session, missing: String? = null, onClick: () -> Unit) {
+    if (missing != null) Hint(missing)
+    Button(onClick, Modifier.fillMaxWidth().heightIn(min = 52.dp), enabled = missing == null && !s.busy, shape = RoundedCornerShape(16.dp)) {
+        if (s.busy) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp) else Text(text, style = MaterialTheme.typography.titleMedium)
     }
+}
 
 @Composable
-fun AddButton(text: String, onClick: () -> Unit) = ExtendedFloatingActionButton(onClick) {
-    Icon(Icons.Default.Add, null)
-    Spacer(Modifier.width(12.dp))
+fun AddButton(text: String, onClick: () -> Unit) = ExtendedFloatingActionButton(
+    onClick, containerColor = MaterialTheme.colorScheme.primary, contentColor = MaterialTheme.colorScheme.onPrimary,
+) {
+    Ic(R.drawable.ic_add)
+    Spacer(Modifier.width(8.dp))
     Text(text)
 }
+
+/** Asks before something that is awkward to undo. */
+@Composable
+fun ConfirmDialog(title: String, body: String, confirm: String, onClose: () -> Unit, onConfirm: () -> Unit) =
+    FormDialog(title, confirm, true, onClose, onConfirm, dismiss = "Go back") { Text(body) }
 
 /** True in screen tests: Robolectric never settles while a text field is open in a second window. */
 val LocalInlineDialogs = staticCompositionLocalOf { false }
@@ -276,26 +329,27 @@ class CustomerForm {
     var address by mutableStateOf("")
     var email by mutableStateOf("")
     fun found(db: Db) = db.customerByPhone(phone)
-    fun complete(db: Db) = found(db) != null || (phoneKey(phone).length >= 6 && name.isNotBlank())
+    fun missing(db: Db): String? = when {
+        found(db) != null -> null
+        phoneKey(phone).length < 6 -> "Enter the customer's mobile number"
+        name.isBlank() -> "Enter the customer's name"
+        else -> null
+    }
     fun new() = NewCustomer(name, phone, address, email)
 }
 
 @Composable
-fun CustomerFields(form: CustomerForm, db: Db) {
-    Heading("Customer")
+fun CustomerPanel(form: CustomerForm, db: Db) = Panel("Customer") {
     Field("Mobile number", form.phone, { form.phone = it }, KeyboardType.Phone)
     val found = form.found(db)
     if (found != null) {
-        Card(Modifier.fillMaxWidth()) {
-            Column(Modifier.padding(12.dp)) {
-                Text(found.name, fontWeight = FontWeight.SemiBold)
-                if (found.address.isNotBlank()) Hint(found.address)
-            }
-        }
+        Item(found.name, found.address, leading = { Avatar(found.name) }, chips = { Chip("Existing customer", Tone.GOOD, R.drawable.ic_check_circle) })
     } else if (phoneKey(form.phone).length >= 10) {
-        Hint("New customer. Add their details.")
+        Chip("New customer", Tone.WATER, R.drawable.ic_person_add)
         Field("Name", form.name, { form.name = it })
         Field("Address", form.address, { form.address = it }, lines = 2)
         Field("Email (optional)", form.email, { form.email = it }, KeyboardType.Email)
+    } else {
+        Hint("Type the number first. Known customers fill in by themselves.")
     }
 }

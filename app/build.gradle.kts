@@ -18,8 +18,8 @@ android {
         minSdk = 26
         targetSdk = 37
         // Raise both for every release; tools/release.sh publishes it.
-        versionCode = 2
-        versionName = "2.0.1"
+        versionCode = 3
+        versionName = "2.1.0"
     }
     if (signing.isNotEmpty()) {
         signingConfigs.create("release") {
@@ -51,7 +51,6 @@ dependencies {
     implementation(project(":core"))
     implementation(platform("androidx.compose:compose-bom:2026.12.00"))
     implementation("androidx.compose.material3:material3")
-    implementation("androidx.compose.material:material-icons-core:1.7.8")
     implementation("androidx.core:core-ktx:1.20.0")
     // Play services brings in an old fragment library that breaks activity results.
     implementation("androidx.fragment:fragment:1.9.2")

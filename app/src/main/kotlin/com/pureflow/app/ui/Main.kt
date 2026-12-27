@@ -1,52 +1,44 @@
 package com.pureflow.app.ui
 
+import androidx.annotation.DrawableRes
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.List
-import androidx.compose.material.icons.filled.*
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.compose.*
-import com.pureflow.core.*
-import java.time.LocalDate
+import com.pureflow.app.R
 
-private enum class Tab(val route: String, val label: String) { HOME("home", "Home"), REQUESTS("requests", "Requests"), INVOICES("invoices", "Invoices"), STOCK("stock", "Stock"), MORE("more", "More") }
+private enum class Tab(val route: String, val label: String, @DrawableRes val icon: Int) {
+    HOME("home", "Home", R.drawable.ic_home), REQUESTS("requests", "Requests", R.drawable.ic_build),
+    INVOICES("invoices", "Invoices", R.drawable.ic_receipt_long), STOCK("stock", "Stock", R.drawable.ic_inventory_2),
+    MORE("more", "More", R.drawable.ic_grid_view),
+}
 
 @Composable
 fun MainScreen(s: Session, snackbar: SnackbarHostState, start: String = Tab.HOME.route) {
     val nav = rememberNavController()
     val route = nav.currentBackStackEntryAsState().value?.destination?.route
-    val go: (String) -> Unit = { nav.navigate(it) { launchSingleTop = true } }
+    val openTab: (String) -> Unit = {
+        nav.navigate(it) {
+            popUpTo(nav.graph.findStartDestination().id) { saveState = true }
+            launchSingleTop = true; restoreState = true
+        }
+    }
+    val go: (String) -> Unit = { to -> if (Tab.entries.any { it.route == to }) openTab(to) else nav.navigate(to) { launchSingleTop = true } }
     val back: () -> Unit = { nav.popBackStack() }
     val tabs = Tab.entries.map { it.route }
     Scaffold(
         snackbarHost = { SnackbarHost(snackbar) },
         bottomBar = {
-            if (route in tabs) NavigationBar {
+            if (route in tabs) NavigationBar(containerColor = MaterialTheme.colorScheme.surfaceContainerLowest) {
                 for (tab in Tab.entries) NavigationBarItem(
                     selected = route == tab.route,
-                    onClick = {
-                        nav.navigate(tab.route) {
-                            popUpTo(nav.graph.findStartDestination().id) { saveState = true }
-                            launchSingleTop = true; restoreState = true
-                        }
-                    },
-                    icon = {
-                        Icon(when (tab) {
-                            Tab.HOME -> Icons.Default.Home
-                            Tab.REQUESTS -> Icons.Default.Build
-                            Tab.INVOICES -> Icons.AutoMirrored.Filled.List
-                            Tab.STOCK -> Icons.Default.ShoppingCart
-                            Tab.MORE -> Icons.Default.Menu
-                        }, null)
-                    },
+                    onClick = { openTab(tab.route) },
+                    icon = { Ic(tab.icon) },
                     label = { Text(tab.label) },
                 )
             }
@@ -55,20 +47,32 @@ fun MainScreen(s: Session, snackbar: SnackbarHostState, start: String = Tab.HOME
     ) { padding ->
         NavHost(nav, start, Modifier.padding(padding).consumeWindowInsets(padding)) {
             composable("home") { HomeScreen(s, go) }
+            composable("due") { DueScreen(s, go, back) }
             composable("requests") { RequestsScreen(s, go) }
-            composable("request/new") { NewRequestScreen(s, back) }
+            composable("request/new?customer={customer}") { NewRequestScreen(s, it.arguments?.getString("customer"), back) }
             composable("request/{id}") { RequestScreen(s, it.arguments!!.getString("id")!!, go, back) }
             composable("invoices") { InvoicesScreen(s, go) }
             composable("invoice/new?request={request}") { NewInvoiceScreen(s, it.arguments?.getString("request"), back) }
             composable("invoice/{id}") { InvoiceScreen(s, it.arguments!!.getString("id")!!, go, back) }
             composable("stock") { StockScreen(s, go) }
             composable("part/{id}") { PartScreen(s, it.arguments!!.getString("id")!!, back) }
+            composable("movements") { MovementsScreen(s, back) }
             composable("more") { MoreScreen(s, go) }
             composable("customers") { CustomersScreen(s, go, back) }
             composable("customer/{id}") { CustomerScreen(s, it.arguments!!.getString("id")!!, go, back) }
-            composable("movements") { MovementsScreen(s, back) }
+            composable("technicians") { TechniciansScreen(s, go, back) }
+            composable("technician/{id}") { TechnicianScreen(s, it.arguments!!.getString("id")!!, go, back) }
+            composable("reports") { ReportsScreen(s, back) }
             composable("lists/{kind}") { ListScreen(s, ListKind.valueOf(it.arguments!!.getString("kind")!!), back) }
-            composable("setup-code") { SetupCodeScreen(s, back) }
+            composable("users") { UsersScreen(s, go, back) }
+            composable("user/new?technician={technician}") { entry ->
+                UserFormScreen(s, null, entry.arguments?.getString("technician"), back) { username ->
+                    nav.navigate("setup-code/$username") { popUpTo("user/new?technician={technician}") { inclusive = true } }
+                }
+            }
+            composable("user/{username}") { UserScreen(s, it.arguments!!.getString("username")!!, go, back) }
+            composable("user/{username}/edit") { UserFormScreen(s, it.arguments!!.getString("username"), null, back) { back() } }
+            composable("setup-code/{username}") { SetupCodeScreen(s, it.arguments!!.getString("username")!!, back) }
             composable("password") { ChangePasswordScreen(s, back) }
         }
     }
@@ -79,13 +83,14 @@ fun MainScreen(s: Session, snackbar: SnackbarHostState, start: String = Tab.HOME
 fun SyncBanner(s: Session) {
     val state = s.sync
     @Composable
-    fun notice(text: String, bad: Boolean, action: String? = null, onAction: () -> Unit = {}) = Card(
-        Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(if (bad) MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.secondaryContainer),
-    ) {
-        Row(Modifier.padding(start = 16.dp, end = 8.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(text, Modifier.weight(1f).padding(vertical = 8.dp))
-            if (action != null) TextButton(onAction) { Text(action) }
+    fun notice(text: String, bad: Boolean, action: String? = null, onAction: () -> Unit = {}) {
+        val tone = if (bad) Tone.BAD else Tone.WARN
+        Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp), color = tone.soft(), contentColor = tone.strong()) {
+            Row(Modifier.padding(start = 14.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Ic(if (bad) R.drawable.ic_warning else R.drawable.ic_cloud_off, 20.dp)
+                Text(text, Modifier.weight(1f).padding(vertical = 12.dp), style = MaterialTheme.typography.bodyMedium)
+                if (action != null) TextButton(onAction, colors = ButtonDefaults.textButtonColors(contentColor = tone.strong())) { Text(action) }
+            }
         }
     }
     val waiting = state.pending.size.let { if (it == 0) "" else if (it == 1) " 1 save is waiting to sync." else " $it saves are waiting to sync." }
@@ -103,64 +108,15 @@ fun SyncBanner(s: Session) {
 @Composable
 fun UpdateCard(s: Session) {
     val u = s.update ?: return
-    Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(MaterialTheme.colorScheme.primaryContainer)) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Heading("PureFlow ${u.release.versionName} is ready")
-            if (u.release.notes.isNotBlank()) Text(u.release.notes)
-            val percent = u.percent
-            if (percent == null) {
-                Text("The app closes while it updates. Open it again afterwards.")
-                Button(s.installUpdate) { Text("Update") }
-            } else {
-                Text(if (percent < 100) "Downloading, $percent%" else "Installing")
-                LinearProgressIndicator({ percent / 100f }, Modifier.fillMaxWidth())
-            }
+    Panel {
+        Item("PureFlow ${u.release.versionName} is ready", u.release.notes, leading = { IconTile(R.drawable.ic_system_update, Tone.GOOD) })
+        val percent = u.percent
+        if (percent == null) {
+            Hint("The app closes while it updates. Open it again afterwards.")
+            Button(s.installUpdate, Modifier.fillMaxWidth()) { Text("Update") }
+        } else {
+            Text(if (percent < 100) "Downloading, $percent%" else "Installing")
+            LinearProgressIndicator({ percent / 100f }, Modifier.fillMaxWidth())
         }
-    }
-}
-
-@Composable
-fun HomeScreen(s: Session, go: (String) -> Unit) {
-    val today = LocalDate.now()
-    var from by rememberSaveable { mutableStateOf(today) }
-    var to by rememberSaveable { mutableStateOf(today.plusDays(14)) }
-    val due = remember(s.db, s.user, from, to) { s.db.servicesDue(from, to).filter { s.user.canSee(it) } }
-    val open = remember(s.db, s.user) { s.db.requests.values.count { it.status == RequestStatus.PLACED && s.user.canSee(it) } }
-    val low = remember(s.db) { s.db.lowStock().size }
-    Page("Hello, ${s.user.name}") { padding ->
-        LazyColumn(Modifier.padding(padding).fillMaxSize()) {
-            item {
-                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    UpdateCard(s)
-                    SyncBanner(s)
-                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Button({ go("request/new") }, Modifier.weight(1f).heightIn(min = 52.dp)) { Text("New request") }
-                        if (s.can(Action.INVOICE_ANYONE)) {
-                            FilledTonalButton({ go("invoice/new") }, Modifier.weight(1f).heightIn(min = 52.dp)) { Text("New invoice") }
-                        }
-                    }
-                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Tile("Open requests", open, Modifier.weight(1f)) { go("requests") }
-                        Tile("Low stock", low, Modifier.weight(1f)) { go("stock") }
-                    }
-                    Heading("Services due")
-                    DateRange(from, to) { a, b -> from = a; to = b }
-                    if (due.isEmpty()) Hint("No services due in these dates.")
-                }
-            }
-            items(due, key = { it.id }) { i ->
-                val c = s.db.customers[i.customerId]
-                RecordRow(c?.name ?: "Unknown customer", "Due ${day(i.nextServiceDate)}. Last ${i.label} on ${day(i.date)}", phone = c?.phone) { go("invoice/${i.id}") }
-            }
-        }
-    }
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun Tile(label: String, count: Int, modifier: Modifier, onClick: () -> Unit) = OutlinedCard(onClick, modifier) {
-    Column(Modifier.padding(16.dp)) {
-        Text("$count", style = MaterialTheme.typography.headlineMedium)
-        Hint(label)
     }
 }

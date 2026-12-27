@@ -33,6 +33,7 @@ class ScreensTest {
         db = Db(listOf(
             Folders.users.write(User("sooraj", "Sooraj", Role.OWNER, password = PasswordHash("", 1, ""))),
             Folders.users.write(User("kiran", "Kiran", Role.TECHNICIAN, technicianId = "t1", password = PasswordHash("", 1, ""))),
+            Folders.users.write(User("meera", "Meera Das", Role.ACCOUNTANT)),
             Folders.technicians.write(Technician("t1", "Kiran", "9847000001")),
             Folders.technicians.write(Technician("t2", "Arjun", "9847000002")),
             Folders.brands.write(Brand("b1", "Aqua Guard")), Folders.brands.write(Brand("b2", "Kelvinator")),
@@ -56,7 +57,7 @@ class ScreensTest {
             MainScreen(
                 Session(SyncState(db, true, pending, emptyList(), offline = offline), db.users.getValue(username), false, "o/data",
                     { op, done -> try { apply(op); lastError = null; done() } catch (e: RuleException) { lastError = e.message } },
-                    {}, {}, {}, { _, _, _ -> }, "2.0.0", update, { updateTaps++ }, {}, { shareTaps++ }),
+                    {}, {}, {}, { _, _, _ -> }, "2.0.0", update, { updateTaps++ }, {}, { shareTaps++ }, { "PF1.$it" }),
                 remember { SnackbarHostState() }, start,
             )
         } }
@@ -80,6 +81,8 @@ class ScreensTest {
     @Test fun `request to invoice, tapped through`() {
         show("sooraj")
         shot("home")
+        rule.onNodeWithText("Running low").performScrollTo(); shot("home-lower")
+        rule.onNodeWithText("Good", substring = true).performScrollTo()
         tap("New request")
         type("Mobile number", "9000012345"); type("Name", "Latha")
         tap("Brand"); tap("Aqua Guard"); tap("Model"); tap("Purit")
@@ -126,6 +129,7 @@ class ScreensTest {
     @Test fun `technician sees only their own work`() {
         show("kiran")
         shot("technician-home")
+        rule.onNodeWithText("Users").assertDoesNotExist(); rule.onNodeWithText("Sales today").assertDoesNotExist()
         rule.onNodeWithText("New invoice").assertDoesNotExist()
         tap("Requests")
         rule.onNodeWithText("Asha Nair").assertExists(); rule.onNodeWithText("Ravi Menon").assertDoesNotExist()
@@ -133,7 +137,7 @@ class ScreensTest {
         tap("Stock"); rule.onNodeWithText("New part").assertDoesNotExist()
         tap("More")
         tap("Share the app"); assertEquals(1, shareTaps)
-        for (hidden in listOf("Customers", "Brands", "Stock movements", "Set up a staff phone")) rule.onNodeWithText(hidden).assertDoesNotExist()
+        for (hidden in listOf("Customers", "Brands", "Stock movements", "Reports", "Users", "Technicians")) rule.onNodeWithText(hidden).assertDoesNotExist()
     }
 
     @Test fun `stock add, remove and refuse`() {
@@ -164,9 +168,54 @@ class ScreensTest {
         shot("offline")
     }
 
-    @Test fun `setup code for a staff phone`() {
-        show("sooraj", "setup-code")
-        tap("Person"); tap("Kiran (Technician)"); type("Their GitHub key", "github_pat_example")
+    @Test fun `owner adds a technician and gets the setup code`() {
+        show("sooraj", "users"); shot("users")
+        tap("New user"); type("Full name", "Ravi Kumar"); tap("Technician"); type("Phone (optional)", "9847000009")
+        shot("new-user"); tap("Save and set up phone")
+        assertNull(lastError)
+        val ravi = db.users.getValue("ravi")
+        assertEquals(Role.TECHNICIAN, ravi.role); assertEquals("9847000009", db.technicians.getValue(ravi.technicianId!!).phone)
+        rule.onNodeWithContentDescription("Setup code for Ravi Kumar").assertExists()
+        rule.onNodeWithContentDescription("Back").performClick(); rule.waitForIdle()
+        rule.onNodeWithText("Ravi Kumar").assertExists()
+    }
+
+    @Test fun `owner edits, resets and deactivates a user`() {
+        show("sooraj", "users"); tap("Kiran"); shot("user")
+        tap("Reset password"); tap("Reset"); assertNull(db.users.getValue("kiran").password)
+        rule.onNodeWithContentDescription("Edit user").performClick(); rule.waitForIdle()
+        tap("Accountant"); tap("Save changes"); assertEquals(Role.ACCOUNTANT, db.users.getValue("kiran").role)
+        tap("Deactivate user"); tap("Deactivate"); assertFalse(db.users.getValue("kiran").active); shot("user-off")
+        tap("Activate again"); assertTrue(db.users.getValue("kiran").active)
+    }
+
+    @Test fun `an owner cannot lock themselves out`() {
+        show("sooraj", "users"); tap("Sooraj (you)")
+        rule.onNodeWithText("Deactivate user").assertDoesNotExist()
+    }
+
+    @Test fun `accountant sees reports but not users`() {
+        show("meera", "more"); rule.onNodeWithText("Users").assertDoesNotExist()
+        tap("Reports"); tap("12 months"); shot("reports")
+        rule.onNodeWithText("Sales by technician").assertExists()
+    }
+
+    @Test fun `technicians and services due`() {
+        show("sooraj", "technicians"); shot("technicians"); tap("Arjun"); shot("technician")
+        rule.onNodeWithText("Create login").assertExists()
+    }
+
+    @Test fun `services due leads to a request for that customer`() {
+        show("sooraj", "due"); shot("due"); tap("Create service request")
+        rule.onNodeWithText("Existing customer").assertExists()
+    }
+
+    @Test @org.robolectric.annotation.Config(qualifiers = "+night") fun `dark mode`() { show("sooraj"); shot("home-dark"); tap("Requests"); shot("requests-dark") }
+
+    @Test fun `setup code with a separate key`() {
+        show("sooraj", "users"); tap("Kiran"); tap("Set up their phone"); tap("Give them their own key")
+        rule.onNodeWithContentDescription("Setup code for Kiran").assertDoesNotExist()
+        type("GitHub key", "github_pat_example")
         rule.onNodeWithContentDescription("Setup code for Kiran").assertExists(); shot("setup-code")
     }
 

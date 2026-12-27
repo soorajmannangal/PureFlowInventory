@@ -1,14 +1,20 @@
 package com.pureflow.core
 
+import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
 @Serializable
-enum class Role(val label: String) { OWNER("Owner"), OFFICE("Office staff"), TECHNICIAN("Technician") }
+enum class Role(val label: String) {
+    OWNER("Owner"),
+    /** Stored under its first name, "OFFICE", so phones on version 2.0 can still read these users. */
+    @SerialName("OFFICE") ACCOUNTANT("Accountant"),
+    TECHNICIAN("Technician"),
+}
 
 @Serializable
 data class PasswordHash(val salt: String, val iterations: Int, val hash: String)
 
-/** Users are defined with tools/admin.py; the app only ever changes [password]. */
+/** Users are managed by an owner in the app, or with tools/admin.py. */
 @Serializable
 data class User(
     val username: String,

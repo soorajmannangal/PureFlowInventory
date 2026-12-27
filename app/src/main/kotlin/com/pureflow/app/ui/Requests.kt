@@ -1,7 +1,6 @@
 package com.pureflow.app.ui
 
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -9,78 +8,117 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import com.pureflow.app.R
 import com.pureflow.core.*
 import java.time.LocalDate
 
 fun Db.product(r: ServiceRequest) = "${brands[r.brandId]?.name ?: "?"} ${models[r.modelId]?.name ?: "?"}"
 fun Db.activeTechnicians() = technicians.values.filter { it.active }.sortedBy { it.name }
 
+private enum class RequestFilter(val label: String, val matches: (ServiceRequest) -> Boolean) {
+    OPEN("Open", { it.status == RequestStatus.PLACED }),
+    UNASSIGNED("Not assigned", { it.status == RequestStatus.PLACED && it.technicianId == null }),
+    RESOLVED("Resolved", { it.status == RequestStatus.RESOLVED }),
+    REJECTED("Rejected", { it.status == RequestStatus.REJECTED }),
+}
+
+@Composable
+fun RequestItem(s: Session, r: ServiceRequest, modifier: Modifier = Modifier, onClick: (() -> Unit)?) {
+    val c = s.db.customers[r.customerId]
+    Item(
+        c?.name ?: "Unknown customer", "${s.db.product(r)}\n${r.details}".trim(), modifier, leading = { Avatar(c?.name ?: "?") },
+        end = { if (c != null) CallButton(c.phone) },
+        chips = {
+            StatusChip(r)
+            s.db.technicians[r.technicianId]?.let { Chip(it.name, Tone.QUIET, R.drawable.ic_person) }
+            Chip(ago(r.requestDate), Tone.QUIET, R.drawable.ic_calendar_month)
+            if (r.underWarranty) Chip("Warranty", Tone.VIOLET, R.drawable.ic_shield)
+            if (s.sync.isPending(r.id)) Chip("Waiting to sync", Tone.WARN, R.drawable.ic_sync)
+        },
+        onClick = onClick,
+    )
+}
+
 @Composable
 fun RequestsScreen(s: Session, go: (String) -> Unit) {
-    var status by rememberSaveable { mutableStateOf(RequestStatus.PLACED) }
-    val list = remember(s.db, s.user, status) {
-        s.db.requests.values.filter { it.status == status && s.user.canSee(it) }.sortedByDescending { it.requestDate + it.id }
+    var filter by rememberSaveable { mutableStateOf(RequestFilter.OPEN) }
+    var search by rememberSaveable { mutableStateOf("") }
+    val mine = remember(s.db, s.user) { s.db.requests.values.filter { s.user.canSee(it) } }
+    val list = remember(mine, filter, search) {
+        val q = search.trim()
+        mine.filter(filter.matches).filter { r ->
+            val c = s.db.customers[r.customerId]
+            q.isEmpty() || listOf(c?.name, c?.phone, c?.address, s.db.product(r), r.details, s.db.technicians[r.technicianId]?.name).any { it?.contains(q, true) == true }
+        }.sortedByDescending { it.requestDate + it.id }
     }
+    val filters = RequestFilter.entries.filter { it != RequestFilter.UNASSIGNED || s.can(Action.SEE_ALL_REQUESTS) }
     Page("Service requests", fab = { AddButton("New request") { go("request/new") } }) { padding ->
-        Column(Modifier.padding(padding)) {
-            Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                for (x in RequestStatus.entries) FilterChip(status == x, { status = x }, { Text(x.label) })
+        PageList(padding) {
+            item { SearchField("Search customer or problem", search) { search = it } }
+            item { Choices(filters, filter, { f -> "${f.label} (${mine.count(f.matches)})" }) { filter = it } }
+            if (list.isEmpty()) item {
+                if (search.isBlank()) Empty(R.drawable.ic_build, "No requests here", "Requests that are ${filter.label.lowercase()} show up here.")
+                else Empty(R.drawable.ic_search, "Nothing found", "Try a shorter word, or another filter.")
             }
-            LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 88.dp)) {
-                if (list.isEmpty()) item { Hint("No ${status.label.lowercase()} requests.", Modifier.padding(16.dp)) }
-                items(list, key = { it.id }) { r ->
-                    val c = s.db.customers[r.customerId]
-                    val who = s.db.technicians[r.technicianId]?.name
-                    RecordRow(
-                        c?.name ?: "Unknown customer", "${s.db.product(r)}\n${r.details}".trim(),
-                        note = when {
-                            s.sync.isPending(r.id) -> "Waiting to sync"
-                            who != null -> "$who, ${day(r.requestDate)}"
-                            else -> "Not assigned, ${day(r.requestDate)}"
-                        },
-                        phone = c?.phone,
-                    ) { go("request/${r.id}") }
-                }
-            }
+            items(list, key = { it.id }) { r -> Panel(onClick = { go("request/${r.id}") }) { RequestItem(s, r, onClick = null) } }
         }
     }
 }
+
+/** Name and the quickest ways to reach a customer. */
+@Composable
+fun CustomerCard(c: Customer?, onOpen: (() -> Unit)? = null) = Panel {
+    Item(
+        c?.name ?: "Unknown customer", listOfNotNull(c?.phone, c?.address?.ifBlank { null }).joinToString("\n"),
+        leading = { Avatar(c?.name ?: "?", 52.dp) }, end = { if (onOpen != null) Chevron() }, onClick = onOpen,
+    )
+    if (c != null) ContactRow(c.phone, c.address)
+}
+
+@Composable
+private fun TimelineStep(icon: Int, tone: Tone, title: String, detail: String) =
+    Item(title, detail, leading = { IconTile(icon, tone, 36.dp) })
 
 @Composable
 fun RequestScreen(s: Session, id: String, go: (String) -> Unit, back: () -> Unit) {
     val r = s.db.requests[id]?.takeIf { s.user.canSee(it) }
     var rejecting by remember { mutableStateOf(false) }
-    Page("Service request", back) { padding ->
+    val invoice: (@Composable ColumnScope.() -> Unit)? =
+        if (r != null && s.user.canInvoice(r)) ({ SaveButton("Create invoice", s) { go("invoice/new?request=${r.id}") } }) else null
+    Page("Service request", back, r?.let { "Requested ${day(it.requestDate)}" }, bottom = invoice) { padding ->
         PageColumn(padding) {
-            if (r == null) return@PageColumn Hint("This request is not available.")
+            if (r == null) return@PageColumn Empty(R.drawable.ic_build, "Not available", "This request may belong to someone else.")
             val c = s.db.customers[r.customerId]
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text(c?.name ?: "Unknown customer", style = MaterialTheme.typography.titleLarge)
-                    Hint(listOfNotNull(c?.phone, c?.address?.ifBlank { null }).joinToString("\n"))
-                }
-                if (c != null) CallButton(c.phone)
+            CustomerCard(c, if (c != null && s.can(Action.SEE_CUSTOMERS)) ({ go("customer/${c.id}") }) else null)
+            Panel("Product and problem") {
+                Item(s.db.product(r), r.details.ifBlank { "No problem written down" }, leading = { IconTile(R.drawable.ic_water_drop) }, chips = {
+                    if (r.underWarranty) Chip("Under warranty", Tone.VIOLET, R.drawable.ic_shield) else Chip("Not under warranty", Tone.QUIET)
+                })
             }
-            HorizontalDivider()
-            Fact("Status", r.status.label + if (s.sync.isPending(r.id)) " (waiting to sync)" else "")
-            Fact("Product", s.db.product(r))
-            Fact("Warranty", if (r.underWarranty) "Under warranty" else "Not under warranty")
-            Fact("Problem", r.details)
-            Fact("Requested", day(r.requestDate))
-            Fact("Entered by", s.db.users[r.createdBy]?.name ?: r.createdBy)
-            Fact("Technician", s.db.technicians[r.technicianId]?.name ?: "Not assigned")
-            Fact("Closed", r.resolvedAt?.let(::time) ?: "")
-            Fact("Reason", r.rejectReason ?: "")
-            r.invoiceId?.let { OutlinedButton({ go("invoice/$it") }) { Text("Open invoice") } }
+            val technician = s.db.technicians[r.technicianId]
+            Panel("Progress") {
+                TimelineStep(R.drawable.ic_notes, Tone.WATER, "Requested", "${day(r.requestDate)}, entered by ${s.db.users[r.createdBy]?.name ?: r.createdBy}")
+                if (technician != null) TimelineStep(R.drawable.ic_engineering, Tone.WATER, "Assigned to ${technician.name}", technician.phone)
+                when (r.status) {
+                    RequestStatus.PLACED -> TimelineStep(
+                        R.drawable.ic_schedule, Tone.WARN, if (technician == null) "Waiting for a technician" else "Waiting for the visit",
+                        if (s.sync.isPending(r.id)) "Not synced to GitHub yet" else "",
+                    )
+                    RequestStatus.RESOLVED -> TimelineStep(R.drawable.ic_check_circle, Tone.GOOD, "Resolved", r.resolvedAt?.let(::time) ?: "")
+                    RequestStatus.REJECTED -> TimelineStep(R.drawable.ic_cancel, Tone.QUIET, "Rejected: ${r.rejectReason}", r.resolvedAt?.let(::time) ?: "")
+                }
+                r.invoiceId?.let { FilledTonalButton({ go("invoice/$it") }, Modifier.fillMaxWidth()) { Text("Open invoice") } }
+            }
             if (r.status != RequestStatus.PLACED) return@PageColumn
-            if (s.can(Action.ASSIGN_REQUEST)) {
-                Picker("Assign to", s.db.activeTechnicians(), s.db.technicians[r.technicianId], { it.name }, enabled = !s.busy) {
+            if (s.can(Action.ASSIGN_REQUEST)) Panel(if (technician == null) "Assign a technician" else "Change technician") {
+                Picker("Assign to", s.db.activeTechnicians(), technician, { it.name }, enabled = !s.busy) {
                     if (it.id != r.technicianId) s.save(AssignRequest(newId(), s.user.username, nowIso(), r.id, it.id)) {}
                 }
             }
-            if (s.user.canInvoice(r)) SaveButton("Create invoice", s) { go("invoice/new?request=${r.id}") }
             if (s.can(Action.REJECT_REQUEST)) {
-                OutlinedButton({ rejecting = true }, Modifier.fillMaxWidth(), enabled = !s.busy) { Text("Reject request") }
+                TextButton({ rejecting = true }, Modifier.align(Alignment.CenterHorizontally), enabled = !s.busy, colors = ButtonDefaults.textButtonColors(contentColor = Tone.BAD.strong())) {
+                    Text("Reject request")
+                }
             }
         }
     }
@@ -91,35 +129,40 @@ fun RequestScreen(s: Session, id: String, go: (String) -> Unit, back: () -> Unit
 }
 
 @Composable
-fun NewRequestScreen(s: Session, back: () -> Unit) {
+fun NewRequestScreen(s: Session, customerId: String?, back: () -> Unit) {
     val opId = remember { newId() }
-    val customer = remember { CustomerForm() }
+    val customer = remember { CustomerForm().apply { phone = s.db.customers[customerId]?.phone ?: "" } }
     var brand by remember { mutableStateOf<Brand?>(null) }
     var model by remember { mutableStateOf<Model?>(null) }
     var details by remember { mutableStateOf("") }
     var warranty by remember { mutableStateOf(false) }
     var date by remember { mutableStateOf(LocalDate.now()) }
     var technician by remember { mutableStateOf<Technician?>(null) }
-    Page("New request", back) { padding ->
+    val missing = customer.missing(s.db) ?: if (brand == null) "Choose the brand" else if (model == null) "Choose the model" else null
+    Page("New request", back, bottom = {
+        SaveButton("Save request", s, missing) {
+            val known = customer.found(s.db)
+            s.save(
+                CreateRequest(opId, s.user.username, nowIso(), known?.id, if (known == null) customer.new() else null,
+                    brand!!.id, model!!.id, details, warranty, date.toString(), technician?.id),
+                back,
+            )
+        }
+    }) { padding ->
         PageColumn(padding) {
-            CustomerFields(customer, s.db)
-            Heading("Product and problem")
-            Picker("Brand", s.db.brands.values.sortedBy { it.name }, brand, { it.name }) { brand = it; model = null }
-            Picker("Model", s.db.models.values.filter { it.brandId == brand?.id }.sortedBy { it.name }, model, { it.name }, brand != null) { model = it }
-            Field("Problem", details, { details = it }, lines = 3)
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text("Under warranty", Modifier.weight(1f))
-                Switch(warranty, { warranty = it })
+            CustomerPanel(customer, s.db)
+            Panel("Product and problem") {
+                Picker("Brand", s.db.brands.values.sortedBy { it.name }, brand, { it.name }) { brand = it; model = null }
+                Picker("Model", s.db.models.values.filter { it.brandId == brand?.id }.sortedBy { it.name }, model, { it.name }, brand != null) { model = it }
+                Field("Problem", details, { details = it }, lines = 3)
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text("Under warranty", Modifier.weight(1f))
+                    Switch(warranty, { warranty = it })
+                }
             }
-            DateField("Requested", date) { date = it }
-            if (s.can(Action.ASSIGN_REQUEST)) Picker("Technician (optional)", s.db.activeTechnicians(), technician, { it.name }) { technician = it }
-            SaveButton("Save request", s, customer.complete(s.db) && brand != null && model != null) {
-                val known = customer.found(s.db)
-                s.save(
-                    CreateRequest(opId, s.user.username, nowIso(), known?.id, if (known == null) customer.new() else null,
-                        brand!!.id, model!!.id, details, warranty, date.toString(), technician?.id),
-                    back,
-                )
+            Panel("Visit") {
+                DateField("Requested", date, Modifier.fillMaxWidth()) { date = it }
+                if (s.can(Action.ASSIGN_REQUEST)) Picker("Technician (optional)", s.db.activeTechnicians(), technician, { it.name }) { technician = it }
             }
         }
     }

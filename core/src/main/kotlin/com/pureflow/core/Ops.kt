@@ -154,7 +154,7 @@ data class CreateRequest(
             rule(db.technicians[technicianId]?.active == true) { "That technician is not active" }
         }
         val (customer, files) = resolveCustomer(db, id, customerId, newCustomer)
-        // A technician's own request is their job; the office can reassign it.
+        // A technician's own request is their job; an accountant or owner can reassign it.
         val assignee = technicianId ?: user.technicianId.takeIf { user.role == Role.TECHNICIAN }
         return files + Folders.requests.write(
             ServiceRequest(id, customer.id, brandId, modelId, details.trim(), underWarranty, requestDate,
@@ -278,6 +278,67 @@ data class CancelInvoice(
                 this += Folders.requests.write(it.copy(status = RequestStatus.PLACED, resolvedAt = null, invoiceId = null))
             }
         }
+    }
+}
+
+/** Adds a user, or changes their name, role or access. It never touches their password. */
+@Serializable @SerialName("save-user")
+data class SaveUser(
+    override val id: String, override val by: String, override val at: String,
+    val target: User, val isNew: Boolean,
+    /** A technician entry to create together with the login; [target] then points at it. */
+    val newTechnician: Technician? = null,
+) : Op() {
+    override val summary get() = (if (isNew) "Add user " else "Change user ") + target.name
+    override fun run(db: Db, user: User): Map<String, String> {
+        val before = db.users[target.username]
+        val u = target.copy(name = name(target.name, "person's name"), password = before?.password)
+        if (isNew && before == u) return emptyMap()
+        user.need(Action.MANAGE_USERS)
+        if (isNew) {
+            rule(USERNAME.matches(u.username)) { "Use 2 to 31 small letters, digits, dots or dashes for the username" }
+            rule(before == null) { "The username \"${u.username}\" is already taken" }
+        } else {
+            rule(before != null) { "User not found" }
+        }
+        if (u.username == by) {
+            rule(u.active && u.role == Role.OWNER) { "You cannot remove your own owner access. Ask another owner" }
+        }
+        val files = mutableMapOf<String, String>()
+        if (newTechnician != null && newTechnician.id !in db.technicians) {
+            val t = newTechnician.copy(name = name(newTechnician.name, "technician's name"))
+            unique(db.technicians.values, t.id, t.name, "Technician", Technician::id, Technician::name)
+            files += Folders.technicians.write(t)
+        }
+        if (u.role == Role.TECHNICIAN) {
+            rule(u.technicianId != null && (u.technicianId in db.technicians || u.technicianId == newTechnician?.id)) {
+                "Choose who this login belongs to in the technician list"
+            }
+        }
+        val same = db.users.values.firstOrNull { it.username != u.username && it.active && u.active && u.technicianId != null && it.technicianId == u.technicianId }
+        rule(same == null) { "${same?.name} already uses that technician entry" }
+        files += Folders.users.write(u)
+        return files
+    }
+
+    companion object {
+        val USERNAME = Regex("[a-z0-9][a-z0-9._-]{1,30}")
+    }
+}
+
+/** Clears a password so its owner chooses a new one. [previous] stops a replay from clearing the new one. */
+@Serializable @SerialName("reset-password")
+data class ResetPassword(
+    override val id: String, override val by: String, override val at: String,
+    val username: String, val previous: PasswordHash,
+) : Op() {
+    override val summary get() = "Reset password of $username"
+    override fun run(db: Db, user: User): Map<String, String> {
+        val target = db.users[username] ?: throw RuleException("User not found")
+        if (target.password == null) return emptyMap()
+        user.need(Action.MANAGE_USERS)
+        rule(target.password == previous) { "${target.name} has just chosen a new password" }
+        return mapOf(Folders.users.write(target.copy(password = null)))
     }
 }
 

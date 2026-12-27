@@ -6,20 +6,20 @@ There is no server. The app reads and writes a **private** GitHub repository, on
 
 - `core/` business rules, roles and GitHub sync. Plain Kotlin, no Android.
 - `app/` the screens (Jetpack Compose).
-- `tools/admin.py` creates users, sets roles and resets passwords.
+- `tools/admin.py` creates the first owner, and can do the same to users as the app when no owner can sign in.
 - `tools/release.sh` builds the signed APK and publishes it to the `releases` branch, where the app finds updates.
 
 ## How saving works
 
 Every save is an operation in `core/.../Ops.kt` that checks its rules against the newest data and returns the files to write. GitHub accepts the commit only if nobody saved in between; otherwise the app fetches the new data, checks the rules again and retries. Stock is always the sum of a part's movements, never a stored number. Saves made offline wait on the phone.
 
-Roles are enforced by the app only. A phone's key can technically read and write the whole data repository, so give each person their own key and delete it when a phone is lost.
+Roles (owner, accountant, technician) are enforced by the app only. A phone's key can technically read and write the whole data repository. Phones may share a key, but then a lost phone can only be cut off by replacing that key on all of them; a key per person avoids that.
 
 ## Setting up phones
 
-1. Add the person with `tools/admin.py`, then commit and push the data repository.
-2. On GitHub, create a fine-grained personal access token for the data repository only, with **Contents: Read and write**.
-3. First phone: choose *Owner: connect with a GitHub key*. Other phones: the owner opens *More > Set up a staff phone* and the person scans the code.
+1. On GitHub, create a fine-grained personal access token for the data repository only, with **Contents: Read and write**.
+2. First phone: add the first owner with `tools/admin.py`, commit and push the data repository, then choose *Owner: connect with a GitHub key* in the app.
+3. Everyone else: an owner opens *More > Users > New user*, and the person scans the code it shows. An owner can also edit, reset or deactivate users there.
 
 ## Building
 

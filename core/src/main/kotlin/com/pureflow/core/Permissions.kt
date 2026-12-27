@@ -1,8 +1,8 @@
 package com.pureflow.core
 
-enum class Action { REJECT_REQUEST, ASSIGN_REQUEST, SEE_ALL_REQUESTS, INVOICE_ANYONE, CANCEL_INVOICE, CHANGE_STOCK, EDIT_LISTS, SEE_SALES, SEE_CUSTOMERS, MAKE_SETUP_CODE }
+enum class Action { REJECT_REQUEST, ASSIGN_REQUEST, SEE_ALL_REQUESTS, INVOICE_ANYONE, CANCEL_INVOICE, CHANGE_STOCK, EDIT_LISTS, SEE_SALES, SEE_CUSTOMERS, MANAGE_USERS }
 
-private val OWNER_ONLY = setOf(Action.CANCEL_INVOICE, Action.SEE_SALES, Action.MAKE_SETUP_CODE)
+private val OWNER_ONLY = setOf(Action.CANCEL_INVOICE, Action.MANAGE_USERS)
 
 /**
  * Roles are enforced here, inside the app. Someone who extracted a phone's GitHub key could
@@ -10,7 +10,7 @@ private val OWNER_ONLY = setOf(Action.CANCEL_INVOICE, Action.SEE_SALES, Action.M
  */
 fun User.can(action: Action): Boolean = active && when (role) {
     Role.OWNER -> true
-    Role.OFFICE -> action !in OWNER_ONLY
+    Role.ACCOUNTANT -> action !in OWNER_ONLY
     Role.TECHNICIAN -> false
 }
 

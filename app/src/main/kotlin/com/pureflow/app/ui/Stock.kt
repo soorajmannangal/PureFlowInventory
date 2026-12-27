@@ -1,38 +1,72 @@
 package com.pureflow.app.ui
 
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import com.pureflow.app.R
 import com.pureflow.core.*
 import java.time.LocalDate
 
 private fun signed(n: Int) = if (n > 0) "+$n" else "$n"
 
+private enum class StockFilter(val label: String) { ALL("All"), LOW("Low"), OUT("Out of stock") }
+
+@Composable
+fun StockChip(have: Int, p: Part) = when {
+    have <= 0 -> Chip("Out of stock", Tone.BAD, R.drawable.ic_cancel)
+    have <= p.lowStockAt -> Chip("$have left", Tone.WARN, R.drawable.ic_warning)
+    else -> Chip("$have in stock", Tone.GOOD, R.drawable.ic_check_circle)
+}
+
 @Composable
 fun StockScreen(s: Session, go: (String) -> Unit) {
     var search by rememberSaveable { mutableStateOf("") }
+    var filter by rememberSaveable { mutableStateOf(StockFilter.ALL) }
     var editing by remember { mutableStateOf(false) }
-    val list = remember(s.db, search) { s.db.parts.values.filter { it.name.contains(search.trim(), true) }.sortedBy { it.name.lowercase() } }
-    Page("Stock", fab = {
+    val low = remember(s.db) { s.db.lowStock() }
+    fun matches(p: Part, f: StockFilter) = when (f) {
+        StockFilter.ALL -> true
+        StockFilter.LOW -> p in low && s.db.stock(p.id) > 0
+        StockFilter.OUT -> s.db.stock(p.id) <= 0
+    }
+    val list = remember(s.db, search, filter) {
+        s.db.parts.values.filter { matches(it, filter) && (it.name + " " + it.details).contains(search.trim(), true) }.sortedBy { it.name.lowercase() }
+    }
+    Page("Stock", actions = {
+        if (s.can(Action.CHANGE_STOCK)) IconButton({ go("movements") }) { Ic(R.drawable.ic_history, label = "Stock movements") }
+    }, fab = {
         if (s.can(Action.EDIT_LISTS)) AddButton("New part") { editing = true }
     }) { padding ->
-        LazyColumn(Modifier.padding(padding).fillMaxSize(), contentPadding = PaddingValues(bottom = 88.dp)) {
-            item { Box(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) { Field("Search parts", search, { search = it }) } }
-            if (list.isEmpty()) item { Hint("No parts found.", Modifier.padding(16.dp)) }
+        PageList(padding) {
+            item { SearchField("Search parts", search) { search = it } }
+            item { Choices(StockFilter.entries, filter, { f -> "${f.label} (${s.db.parts.values.count { matches(it, f) }})" }) { filter = it } }
+            if (list.isEmpty()) item {
+                if (s.db.parts.isEmpty()) Empty(R.drawable.ic_inventory_2, "No parts yet", "Add the parts you use, with how many you have now.")
+                else Empty(R.drawable.ic_search, "No parts found", "Try a shorter word, or another filter.")
+            }
             items(list, key = { it.id }) { p ->
                 val have = s.db.stock(p.id)
-                RecordRow(p.name, p.details, "$have", if (have == 0) "Out of stock" else if (have <= p.lowStockAt) "Low stock" else null, true) { go("part/${p.id}") }
+                Panel(onClick = { go("part/${p.id}") }) {
+                    Item(p.name, p.details, leading = { IconTile(R.drawable.ic_inventory_2) }, end = { StockChip(have, p) })
+                    StockMeter(have, p)
+                }
             }
         }
     }
     if (editing) PartDialog(s, null) { editing = false }
 }
+
+/** Full means four times the warning level or more, so a part near its warning level looks near empty. */
+@Composable
+private fun StockMeter(have: Int, p: Part) =
+    Meter(have / (maxOf(p.lowStockAt, 1) * 4f), if (have <= 0) Tone.BAD else if (have <= p.lowStockAt) Tone.WARN else Tone.GOOD)
 
 @Composable
 fun PartScreen(s: Session, id: String, back: () -> Unit) {
@@ -40,21 +74,31 @@ fun PartScreen(s: Session, id: String, back: () -> Unit) {
     var editing by remember { mutableStateOf(false) }
     var changing by remember { mutableStateOf(0) }
     val history = remember(s.db, id) { s.db.movements.values.filter { it.partId == id }.sortedByDescending { it.at } }
-    Page(p?.name ?: "Part", back, actions = { if (p != null && s.can(Action.EDIT_LISTS)) TextButton({ editing = true }) { Text("Edit") } }) { padding ->
-        LazyColumn(Modifier.padding(padding).fillMaxSize()) {
+    Page(p?.name ?: "Part", back, actions = {
+        if (p != null && s.can(Action.EDIT_LISTS)) IconButton({ editing = true }) { Ic(R.drawable.ic_edit, label = "Edit part") }
+    }) { padding ->
+        PageList(padding) {
             if (p != null) item {
-                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text("${s.db.stock(id)} in stock", style = MaterialTheme.typography.headlineMedium)
-                    Hint("Low-stock warning at ${p.lowStockAt}")
-                    if (p.details.isNotBlank()) Text(p.details)
-                    if (s.can(Action.CHANGE_STOCK)) Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Button({ changing = 1 }, Modifier.weight(1f)) { Text("Add stock") }
-                        OutlinedButton({ changing = -1 }, Modifier.weight(1f)) { Text("Remove stock") }
+                val have = s.db.stock(id)
+                Panel {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text("$have", style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.SemiBold)
+                            Hint("in stock, warning at ${p.lowStockAt}")
+                        }
+                        StockChip(have, p)
                     }
-                    Heading("History")
+                    StockMeter(have, p)
+                    if (p.details.isNotBlank()) Text(p.details)
+                    if (s.can(Action.CHANGE_STOCK)) Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Button({ changing = 1 }, Modifier.weight(1f)) { Text("Add stock") }
+                        FilledTonalButton({ changing = -1 }, Modifier.weight(1f)) { Text("Remove stock") }
+                    }
                 }
             }
-            items(history, key = { it.id }) { MovementRow(s.db, it, showPart = false) }
+            item { Heading("History") }
+            if (history.isEmpty()) item { Hint("Nothing has gone in or out yet.") }
+            items(history, key = { it.id }) { Panel { MovementItem(s.db, it, showPart = false) } }
         }
     }
     if (editing && p != null) PartDialog(s, p) { editing = false }
@@ -62,9 +106,11 @@ fun PartScreen(s: Session, id: String, back: () -> Unit) {
 }
 
 @Composable
-private fun MovementRow(db: Db, m: Movement, showPart: Boolean) = RecordRow(
+private fun MovementItem(db: Db, m: Movement, showPart: Boolean) = Item(
     if (showPart) db.parts[m.partId]?.name ?: "?" else m.reason,
-    (if (showPart) m.reason + "\n" else "") + "${db.users[m.by]?.name ?: m.by}, ${time(m.at)}", signed(m.qty),
+    (if (showPart) m.reason + "\n" else "") + "${db.users[m.by]?.name ?: m.by}, ${time(m.at)}",
+    leading = { if (m.qty > 0) IconTile(R.drawable.ic_arrow_downward, Tone.GOOD, 40.dp) else IconTile(R.drawable.ic_arrow_upward, Tone.WARN, 40.dp) },
+    end = { Text(signed(m.qty), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold) },
 )
 
 @Composable
@@ -107,14 +153,10 @@ fun MovementsScreen(s: Session, back: () -> Unit) {
     var to by rememberSaveable { mutableStateOf(today) }
     val list = remember(s.db, from, to) { s.db.movementsBetween(from, to) }
     Page("Stock movements", back) { padding ->
-        LazyColumn(Modifier.padding(padding).fillMaxSize()) {
-            item {
-                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    DateRange(from, to) { a, b -> from = a; to = b }
-                    if (list.isEmpty()) Hint("No stock movements in these dates.")
-                }
-            }
-            items(list, key = { it.id }) { MovementRow(s.db, it, showPart = true) }
+        PageList(padding) {
+            item { Panel { DateRange(from, to) { a, b -> from = a; to = b } } }
+            if (list.isEmpty()) item { Empty(R.drawable.ic_swap_vert, "No stock movements", "Nothing went in or out in these dates.") }
+            items(list, key = { it.id }) { Panel { MovementItem(s.db, it, showPart = true) } }
         }
     }
 }

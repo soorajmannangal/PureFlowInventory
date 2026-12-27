@@ -69,7 +69,8 @@ class OpsTest {
         assertContains(refused(CancelInvoice(id(), "office", AT, db.invoices.keys.first(), "No")), "role")
         assertContains(refused(request(by = "gone")), "no longer active")
         assertFalse(db.users.getValue("kiran").canSee(db.requests.getValue(other.id)))
-        assertFalse(db.users.getValue("office").can(Action.SEE_SALES))
+        assertTrue(db.users.getValue("office").can(Action.SEE_SALES)); assertFalse(db.users.getValue("office").can(Action.MANAGE_USERS))
+        assertFalse(db.users.getValue("kiran").can(Action.SEE_SALES))
     }
 
     @Test fun `a request is invoiced once and names are unique`() {
@@ -84,6 +85,63 @@ class OpsTest {
         run(ChangePassword(id(), "kiran", AT, null, new))
         assertEquals(new, db.users.getValue("kiran").password)
         assertEquals("t1", db.users.getValue("kiran").technicianId)
+    }
+
+    private fun user(target: User, new: Boolean, by: String = "owner", tech: Technician? = null) = SaveUser(id(), by, AT, target, new, tech)
+
+    @Test fun `owner adds a technician login with its technician entry, once`() {
+        val op = user(User("ravi", "Ravi", Role.TECHNICIAN, technicianId = "t9"), true, tech = Technician("t9", "Ravi"))
+        run(op)
+        assertEquals("Ravi", db.technicians.getValue("t9").name)
+        assertEquals(emptyMap(), op.apply(db))
+        run(ChangePassword(id(), "ravi", AT, null, PasswordHash("s", 1, "h")))
+        assertEquals(emptyMap(), op.apply(db), "a replay must not clear the password")
+        assertContains(refused(user(User("ravi", "Other", Role.ACCOUNTANT), true)), "already taken")
+        assertContains(refused(user(User("Ravi K", "Ravi", Role.ACCOUNTANT), true)), "small letters")
+        assertContains(refused(user(User("x1", "X", Role.TECHNICIAN), true)), "technician list")
+        assertContains(refused(user(User("x1", "X", Role.TECHNICIAN, technicianId = "t1"), true)), "Kiran already uses")
+    }
+
+    @Test fun `editing a user keeps the password and protects the owner`() {
+        val hash = PasswordHash("s", 1, "h"); run(ChangePassword(id(), "office", AT, null, hash))
+        run(user(User("office", "Office 2", Role.OWNER), false))
+        assertEquals(User("office", "Office 2", Role.OWNER, password = hash), db.users.getValue("office"))
+        run(user(db.users.getValue("office").copy(active = false), false))
+        assertContains(refused(request(by = "office")), "no longer active")
+        assertContains(refused(user(db.users.getValue("owner").copy(active = false), false)), "own owner access")
+        assertContains(refused(user(db.users.getValue("owner").copy(role = Role.ACCOUNTANT), false)), "own owner access")
+        assertContains(refused(user(User("new", "N", Role.OWNER), true, by = "kiran")), "role")
+    }
+
+    @Test fun `password reset`() {
+        val old = PasswordHash("s", 1, "old"); val new = PasswordHash("s", 1, "new")
+        run(ChangePassword(id(), "kiran", AT, null, old))
+        assertContains(refused(ResetPassword(id(), "office", AT, "kiran", old)), "role")
+        val reset = ResetPassword(id(), "owner", AT, "kiran", old); run(reset)
+        assertNull(db.users.getValue("kiran").password); assertEquals(emptyMap(), reset.apply(db))
+        run(ChangePassword(id(), "kiran", AT, null, new))
+        assertContains(refused(reset), "just chosen")
+    }
+
+    @Test fun `report figures`() {
+        run(invoice(qty = 2)); run(invoice(qty = 1, technician = "t2")); val c = invoice(qty = 4); run(c)
+        run(CancelInvoice(id(), "owner", AT, c.id, "x"))
+        val d = java.time.LocalDate.parse("2026-12-27")
+        val list = db.invoicesBetween(d, d)
+        assertEquals(listOf("Carbon Filter" to 3), db.partsUsed(list).map { it.first.name to it.second })
+        assertEquals(listOf(1, 1), db.workByTechnician(list).map { it.jobs })
+        for ((back, bars) in listOf(6L to 7, 13L to 14, 29L to 5, 364L to 13)) {
+            val b = db.salesBars(d.minusDays(back), d)
+            assertEquals(bars, b.size); assertEquals(90_000, b.sumOf { it.paise }); assertEquals(d, b.last().to)
+        }
+    }
+
+    @Test fun `a later visit settles an overdue service`() {
+        val old = invoice().copy(date = "2026-01-10", nextServiceDate = "2026-07-10"); run(old)
+        val today = java.time.LocalDate.parse("2026-12-27")
+        assertEquals(listOf(old.id), db.servicesOverdue(today).map { it.id })
+        run(invoice().copy(date = "2026-08-01", nextServiceDate = "2027-02-01"))
+        assertEquals(emptyList(), db.servicesOverdue(today))
     }
 
     @Test fun `password hashing`() {

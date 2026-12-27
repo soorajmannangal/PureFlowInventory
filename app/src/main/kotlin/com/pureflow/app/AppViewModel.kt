@@ -132,6 +132,9 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         if (ok) remember(true) else say("Wrong password")
     }
 
+    /** A code that sets up another person's phone with the key this phone already uses. */
+    fun codeWithMyKey(username: String): String? = app.setupStore.load()?.copy(username = username)?.encode()
+
     fun signOut() = remember(false)
 
     fun choosePassword(user: User, password: String) = work { setPassword(user, password) { remember(true) } }

@@ -20,7 +20,7 @@ import sys
 from datetime import datetime, timezone
 from pathlib import Path
 
-ROLES = {"owner": "OWNER", "office": "OFFICE", "technician": "TECHNICIAN"}
+ROLES = {"owner": "OWNER", "accountant": "OFFICE", "technician": "TECHNICIAN"}
 
 
 def new_id():

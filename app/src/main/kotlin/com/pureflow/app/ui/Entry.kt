@@ -1,17 +1,22 @@
 package com.pureflow.app.ui
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import com.pureflow.app.R
 import com.pureflow.core.Passwords
 import com.pureflow.core.SyncState
 import com.pureflow.core.User
@@ -20,22 +25,36 @@ import com.pureflow.core.User
 private fun Entry(snackbar: SnackbarHostState, title: String, body: String, content: @Composable ColumnScope.() -> Unit) =
     Scaffold(snackbarHost = { SnackbarHost(snackbar) }) { padding ->
         Column(
-            Modifier.padding(padding).imePadding().fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp),
+            Modifier.fillMaxSize().background(HeaderBrush).padding(padding).imePadding().verticalScroll(rememberScrollState()).padding(24.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            Text(title, style = MaterialTheme.typography.headlineMedium, textAlign = TextAlign.Center)
-            Hint(body)
-            content()
+            Ic(R.drawable.ic_water_drop, 56.dp, OnHeaderSoft)
+            Text(title, color = OnHeader, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center)
+            Text(body, color = OnHeaderSoft, textAlign = TextAlign.Center)
+            Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(24.dp), color = MaterialTheme.colorScheme.surfaceContainerLowest) {
+                Column(
+                    Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally, content = content,
+                )
+            }
         }
     }
 
 @Composable
-fun PasswordField(label: String, value: String, onChange: (String) -> Unit) = OutlinedTextField(
-    value, onChange, Modifier.fillMaxWidth(), label = { Text(label) }, singleLine = true,
-    visualTransformation = PasswordVisualTransformation(),
-    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-)
+fun PasswordField(label: String, value: String, onChange: (String) -> Unit) {
+    var shown by remember { mutableStateOf(false) }
+    OutlinedTextField(
+        value, onChange, Modifier.fillMaxWidth(), label = { Text(label) }, singleLine = true, shape = FieldShape,
+        visualTransformation = if (shown) VisualTransformation.None else PasswordVisualTransformation(),
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+        trailingIcon = {
+            IconButton({ shown = !shown }) {
+                if (shown) Ic(R.drawable.ic_visibility_off, label = "Hide") else Ic(R.drawable.ic_visibility, label = "Show")
+            }
+        },
+    )
+}
 
 @Composable
 private fun BigButton(text: String, busy: Boolean, enabled: Boolean = true, onClick: () -> Unit) =
@@ -47,7 +66,7 @@ private fun BigButton(text: String, busy: Boolean, enabled: Boolean = true, onCl
 private fun CodeEntry(busy: Boolean, onScan: () -> Unit, onCode: (String) -> Unit) {
     var code by remember { mutableStateOf("") }
     BigButton("Scan setup code", busy, onClick = onScan)
-    OutlinedTextField(code, { code = it }, Modifier.fillMaxWidth(), label = { Text("Or paste the code") }, maxLines = 3)
+    OutlinedTextField(code, { code = it }, Modifier.fillMaxWidth(), shape = FieldShape, label = { Text("Or paste the code") }, maxLines = 3)
     OutlinedButton({ onCode(code) }, Modifier.fillMaxWidth(), enabled = code.isNotBlank() && !busy) { Text("Use pasted code") }
 }
 
@@ -62,8 +81,8 @@ fun SetupScreen(
     var key by remember { mutableStateOf("") }
     Entry(snackbar, "Welcome to PureFlow", if (owner) "Connect the first phone with a GitHub key." else "Use the setup code you were given to connect this phone.") {
         if (!owner) CodeEntry(busy, onScan, onCode) else {
-            OutlinedTextField(repo, { repo = it }, Modifier.fillMaxWidth(), label = { Text("Data repository") }, singleLine = true)
-            OutlinedTextField(username, { username = it }, Modifier.fillMaxWidth(), label = { Text("Username") }, singleLine = true)
+            OutlinedTextField(repo, { repo = it }, Modifier.fillMaxWidth(), shape = FieldShape, label = { Text("Data repository") }, singleLine = true)
+            OutlinedTextField(username, { username = it }, Modifier.fillMaxWidth(), shape = FieldShape, label = { Text("Username") }, singleLine = true)
             PasswordField("GitHub key", key) { key = it }
             BigButton("Connect", busy, username.isNotBlank() && key.isNotBlank()) { onKey(repo, username, key) }
         }

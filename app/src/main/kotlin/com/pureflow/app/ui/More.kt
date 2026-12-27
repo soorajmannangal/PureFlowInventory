@@ -1,7 +1,7 @@
 package com.pureflow.app.ui
 
+import androidx.annotation.DrawableRes
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -10,94 +10,94 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import com.pureflow.app.R
 import com.pureflow.core.*
 
-enum class ListKind(val title: String, val one: String) {
-    BRANDS("Brands", "brand"), MODELS("Models", "model"), TECHNICIANS("Technicians", "technician"), WORK_TYPES("Work types", "work type")
+enum class ListKind(val title: String, val one: String, val about: String, @DrawableRes val icon: Int) {
+    BRANDS("Brands", "brand", "Makers of the purifiers you service", R.drawable.ic_sell),
+    MODELS("Models", "model", "The purifiers of each brand", R.drawable.ic_water_drop),
+    TECHNICIANS("Technicians", "technician", "People who visit customers", R.drawable.ic_engineering),
+    WORK_TYPES("Work types", "work type", "What an invoice item can be", R.drawable.ic_handyman),
 }
+
+private class Entry(@DrawableRes val icon: Int, val title: String, val detail: String, val onClick: () -> Unit)
 
 @Composable
-fun MoreScreen(s: Session, go: (String) -> Unit) = Page("More") { padding ->
-    LazyColumn(Modifier.padding(padding).fillMaxSize()) {
-        if (s.can(Action.SEE_CUSTOMERS)) item { RecordRow("Customers", "Search and see their history") { go("customers") } }
-        if (s.can(Action.CHANGE_STOCK)) item { RecordRow("Stock movements", "What went in and out, and who did it") { go("movements") } }
-        if (s.can(Action.EDIT_LISTS)) items(ListKind.entries) { k -> RecordRow(k.title, "Add or edit") { go("lists/$k") } }
-        if (s.can(Action.MAKE_SETUP_CODE)) item { RecordRow("Set up a staff phone", "Make a code for someone to scan") { go("setup-code") } }
-        item { RecordRow("Change password", "") { go("password") } }
-        item { RecordRow("Share the app", "Send PureFlow to another phone", onClick = s.shareApp) }
-        item { RecordRow("Check for updates", "You have version ${s.version}", onClick = s.checkForUpdate) }
-        if (s.update != null) item { Box(Modifier.padding(16.dp)) { UpdateCard(s) } }
-        item {
-            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Hint("Signed in as ${s.user.name}, ${s.user.role.label}")
-                OutlinedButton(s.signOut) { Text("Sign out") }
-            }
+fun MoreScreen(s: Session, go: (String) -> Unit) {
+    var leaving by remember { mutableStateOf(false) }
+    @Composable
+    fun group(title: String, vararg entries: Entry?) {
+        val shown = entries.filterNotNull()
+        if (shown.isNotEmpty()) Panel(title) {
+            for (e in shown) Item(e.title, e.detail, leading = { IconTile(e.icon, size = 40.dp) }, end = { Chevron() }, onClick = e.onClick)
         }
     }
-}
-
-@Composable
-fun CustomersScreen(s: Session, go: (String) -> Unit, back: () -> Unit) {
-    var search by rememberSaveable { mutableStateOf("") }
-    val list = remember(s.db, search) {
-        val q = search.trim()
-        s.db.customers.values.filter { it.name.contains(q, true) || it.phone.contains(q) || it.address.contains(q, true) }.sortedBy { it.name.lowercase() }
-    }
-    Page("Customers", back) { padding ->
-        LazyColumn(Modifier.padding(padding).fillMaxSize()) {
-            item { Box(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) { Field("Search name, number or address", search, { search = it }) } }
-            if (list.isEmpty()) item { Hint("No customers found.", Modifier.padding(16.dp)) }
-            items(list, key = { it.id }) { c -> RecordRow(c.name, "${c.phone}\n${c.address}".trim(), phone = c.phone) { go("customer/${c.id}") } }
+    Page("More") { padding ->
+        PageColumn(padding) {
+            if (s.update != null) UpdateCard(s)
+            Panel {
+                Item(s.user.name, "Username ${s.user.username}", leading = { Avatar(s.user.name, 56.dp) }, chips = { RoleChip(s.user.role) })
+            }
+            group(
+                "Business",
+                Entry(R.drawable.ic_groups, "Customers", "Contacts and full history") { go("customers") }.takeIf { s.can(Action.SEE_CUSTOMERS) },
+                Entry(R.drawable.ic_event_repeat, "Services due", "Who to call next") { go("due") },
+                Entry(R.drawable.ic_bar_chart, "Reports", "Sales, technicians and parts used") { go("reports") }.takeIf { s.can(Action.SEE_SALES) },
+                Entry(R.drawable.ic_swap_vert, "Stock movements", "What went in and out, and who did it") { go("movements") }.takeIf { s.can(Action.CHANGE_STOCK) },
+            )
+            group(
+                "People",
+                Entry(R.drawable.ic_admin_panel_settings, "Users", "Logins, roles and phones") { go("users") }.takeIf { s.can(Action.MANAGE_USERS) },
+                Entry(R.drawable.ic_engineering, "Technicians", "Contacts and their work") { go("technicians") }.takeIf { s.can(Action.EDIT_LISTS) },
+            )
+            if (s.can(Action.EDIT_LISTS)) {
+                group("Lists", *(ListKind.entries - ListKind.TECHNICIANS).map { k -> Entry(k.icon, k.title, k.about) { go("lists/$k") } }.toTypedArray())
+            }
+            group(
+                "This app",
+                Entry(R.drawable.ic_lock_reset, "Change password", "") { go("password") },
+                Entry(R.drawable.ic_share, "Share the app", "Send PureFlow to another phone", s.shareApp),
+                Entry(R.drawable.ic_system_update, "Check for updates", "You have version ${s.version}", s.checkForUpdate),
+                Entry(R.drawable.ic_logout, "Sign out", "") { leaving = true },
+            )
         }
     }
+    if (leaving) ConfirmDialog("Sign out?", "You will need your password to open PureFlow again.", "Sign out", { leaving = false }) { leaving = false; s.signOut() }
 }
-
-@Composable
-fun CustomerScreen(s: Session, id: String, go: (String) -> Unit, back: () -> Unit) {
-    val c = s.db.customers[id]
-    val requests = remember(s.db, id) { s.db.requests.values.filter { it.customerId == id }.sortedByDescending { it.requestDate } }
-    val invoices = remember(s.db, id) { s.db.invoices.values.filter { it.customerId == id }.sortedByDescending { it.number } }
-    Page(c?.name ?: "Customer", back, actions = { if (c != null) CallButton(c.phone) }) { padding ->
-        LazyColumn(Modifier.padding(padding).fillMaxSize()) {
-            item {
-                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Fact("Mobile", c?.phone ?: ""); Fact("Address", c?.address ?: ""); Fact("Email", c?.email ?: "")
-                }
-            }
-            item { Box(Modifier.padding(16.dp)) { Heading("Requests (${requests.size})") } }
-            items(requests, key = { "r" + it.id }) { r -> RecordRow(s.db.product(r), r.details, note = "${r.status.label}, ${day(r.requestDate)}") { go("request/${r.id}") } }
-            item { Box(Modifier.padding(16.dp)) { Heading("Invoices (${invoices.size})") } }
-            items(invoices, key = { "i" + it.id }) { i ->
-                RecordRow(i.label, day(i.date), rupees(i.totalPaise), if (i.cancelledAt != null) "Cancelled" else null, true) { go("invoice/${i.id}") }
-            }
-        }
-    }
-}
-
-private class Entry(val id: String, val title: String, val detail: String, val note: String? = null)
 
 @Composable
 fun ListScreen(s: Session, kind: ListKind, back: () -> Unit) {
+    class Row(val id: String, val title: String, val detail: String)
     var editing by remember { mutableStateOf<String?>(null) }
-    val list = remember(s.db, kind) {
+    var search by rememberSaveable { mutableStateOf("") }
+    val list = remember(s.db, kind, search) {
         when (kind) {
-            ListKind.BRANDS -> s.db.brands.values.map { Entry(it.id, it.name, it.details) }
-            ListKind.MODELS -> s.db.models.values.map { Entry(it.id, it.name, listOf(s.db.brands[it.brandId]?.name ?: "?", it.details).filter(String::isNotBlank).joinToString(", ")) }
-            ListKind.TECHNICIANS -> s.db.technicians.values.map { Entry(it.id, it.name, listOf(it.phone, it.details).filter(String::isNotBlank).joinToString(", "), if (it.active) null else "Not active") }
-            ListKind.WORK_TYPES -> s.db.workTypes.values.map { Entry(it.id, it.name, "") }
-        }.sortedBy { it.title.lowercase() }
+            ListKind.BRANDS -> s.db.brands.values.map { b ->
+                val models = s.db.models.values.count { it.brandId == b.id }
+                Row(b.id, b.name, listOf(if (models == 1) "1 model" else "$models models", b.details).filter(String::isNotBlank).joinToString("\n"))
+            }
+            ListKind.MODELS -> s.db.models.values.map { Row(it.id, it.name, listOf(s.db.brands[it.brandId]?.name ?: "?", it.details).filter(String::isNotBlank).joinToString("\n")) }
+            ListKind.TECHNICIANS -> s.db.technicians.values.map { Row(it.id, it.name, it.phone) }
+            ListKind.WORK_TYPES -> s.db.workTypes.values.map { Row(it.id, it.name, "") }
+        }.filter { (it.title + " " + it.detail).contains(search.trim(), true) }.sortedBy { it.title.lowercase() }
     }
-    Page(kind.title, back, fab = { AddButton("New ${kind.one}") { editing = "" } }) { padding ->
-        LazyColumn(Modifier.padding(padding).fillMaxSize(), contentPadding = PaddingValues(bottom = 88.dp)) {
-            if (list.isEmpty()) item { Hint("Nothing here yet.", Modifier.padding(16.dp)) }
-            items(list, key = { it.id }) { e -> RecordRow(e.title, e.detail, note = e.note) { editing = e.id } }
+    Page(kind.title, back, kind.about, fab = { AddButton("New ${kind.one}") { editing = "" } }) { padding ->
+        PageList(padding) {
+            if (list.size > 8 || search.isNotEmpty()) item { SearchField("Search ${kind.title.lowercase()}", search) { search = it } }
+            if (list.isEmpty()) item {
+                if (search.isNotEmpty()) Empty(R.drawable.ic_search, "Nothing found", "Try a shorter word.")
+                else Empty(kind.icon, "No ${kind.title.lowercase()} yet", "Add the first one with the button below.")
+            }
+            items(list, key = { it.id }) { e ->
+                ItemCard(e.title, e.detail, { IconTile(kind.icon) }, { Ic(R.drawable.ic_edit, 20.dp, MaterialTheme.colorScheme.outline) }) { editing = e.id }
+            }
         }
     }
     editing?.let { EntryDialog(s, kind, it.ifEmpty { null }) { editing = null } }
 }
 
 @Composable
-private fun EntryDialog(s: Session, kind: ListKind, id: String?, onClose: () -> Unit) {
+fun EntryDialog(s: Session, kind: ListKind, id: String?, onClose: () -> Unit) {
     val opId = remember { newId() }
     val db = s.db
     val technicianBefore = db.technicians[id]
@@ -132,14 +132,15 @@ fun ChangePasswordScreen(s: Session, back: () -> Unit) {
     var current by remember { mutableStateOf("") }
     var next by remember { mutableStateOf("") }
     var repeat by remember { mutableStateOf("") }
-    Page("Change password", back) { padding ->
+    val problem = if (next.isEmpty()) null else Passwords.problem(next) ?: "The passwords do not match".takeIf { repeat.isNotEmpty() && repeat != next }
+    val missing = problem ?: if (current.isEmpty()) "Enter your current password" else if (next.isEmpty()) "Choose a new password" else if (repeat.isEmpty()) "Repeat the new password" else null
+    Page("Change password", back, bottom = { SaveButton("Change password", s, missing) { s.changePassword(current, next, back) } }) { padding ->
         PageColumn(padding) {
-            PasswordField("Current password", current) { current = it }
-            PasswordField("New password", next) { next = it }
-            PasswordField("Repeat new password", repeat) { repeat = it }
-            val problem = if (next.isEmpty()) null else Passwords.problem(next) ?: "The passwords do not match".takeIf { repeat.isNotEmpty() && repeat != next }
-            if (problem != null) Text(problem, color = MaterialTheme.colorScheme.error)
-            SaveButton("Change password", s, current.isNotEmpty() && next.isNotEmpty() && next == repeat && problem == null) { s.changePassword(current, next, back) }
+            Panel {
+                PasswordField("Current password", current) { current = it }
+                PasswordField("New password", next) { next = it }
+                PasswordField("Repeat new password", repeat) { repeat = it }
+            }
         }
     }
 }
