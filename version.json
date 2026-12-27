@@ -1,7 +1,7 @@
 {
-  "versionCode": 2,
-  "versionName": "2.0.1",
-  "file": "pureflow-2.0.1.apk",
-  "sha256": "6053e0ab208b4408196254b817297bf237eddc409b440fc2b3fb53c699c02dba",
-  "notes": "Share the app with another phone from the More page."
+  "versionCode": 3,
+  "versionName": "2.1.0",
+  "file": "pureflow-2.1.0.apk",
+  "sha256": "8db3fee384eeee377e89dce96c9eebcbda89d49e1a714c82e286397c60024455",
+  "notes": "New look on every page, user management for owners, technicians, services due and reports"
 }
