@@ -1,7 +1,7 @@
 {
-  "versionCode": 4,
-  "versionName": "2.2.0",
-  "file": "pureflow-2.2.0.apk",
-  "sha256": "098d50d3c49be9b8492a9755d77e0a3afcb0678c67f01f54ae49746bda6a66a5",
-  "notes": "Sale inquiries: customer name, phone number, place and address, with call backs"
+  "versionCode": 5,
+  "versionName": "2.3.0",
+  "file": "pureflow-2.3.0.apk",
+  "sha256": "84ecd8bd27450eccb4d40bcbce0cae97f7513b6a979a26a405fe26ed10bd98f4",
+  "notes": "Profiles: photo, phone number and a locked ID card for everyone"
 }
