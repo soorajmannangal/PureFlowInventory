@@ -1,7 +1,7 @@
 {
-  "versionCode": 3,
-  "versionName": "2.1.0",
-  "file": "pureflow-2.1.0.apk",
-  "sha256": "8db3fee384eeee377e89dce96c9eebcbda89d49e1a714c82e286397c60024455",
-  "notes": "New look on every page, user management for owners, technicians, services due and reports"
+  "versionCode": 4,
+  "versionName": "2.2.0",
+  "file": "pureflow-2.2.0.apk",
+  "sha256": "098d50d3c49be9b8492a9755d77e0a3afcb0678c67f01f54ae49746bda6a66a5",
+  "notes": "Sale inquiries: customer name, phone number, place and address, with call backs"
 }
