@@ -14,6 +14,8 @@ class Folder<T>(val dir: String, val serializer: KSerializer<T>, val idOf: (T) -
 
 object Folders {
     val users = Folder("users", User.serializer()) { it.username }
+    val profiles = Folder("data/profiles", Profile.serializer()) { it.username }
+    val idCards = Folder("data/id-cards", IdCard.serializer()) { it.username }
     val brands = Folder("data/brands", Brand.serializer()) { it.id }
     val models = Folder("data/models", Model.serializer()) { it.id }
     val parts = Folder("data/parts", Part.serializer()) { it.id }
@@ -24,6 +26,7 @@ object Folders {
     val inquiries = Folder("data/inquiries", Inquiry.serializer()) { it.id }
     val invoices = Folder("data/invoices", Invoice.serializer()) { it.id }
     val movements = Folder("data/movements", Movement.serializer()) { it.id }
+    const val ID_KEY = "data/id-key.json"
     const val COUNTERS = "data/counters.json"
 }
 
@@ -35,6 +38,7 @@ class Db(val files: Map<String, String>) {
     val unreadable: List<String>
 
     val users: Map<String, User>
+    val profiles: Map<String, Profile>
     val brands: Map<String, Brand>
     val models: Map<String, Model>
     val parts: Map<String, Part>
@@ -46,6 +50,7 @@ class Db(val files: Map<String, String>) {
     val invoices: Map<String, Invoice>
     val movements: Map<String, Movement>
     val counters: Counters
+    val idKey: IdKey?
 
     init {
         val bad = mutableListOf<String>()
@@ -61,6 +66,7 @@ class Db(val files: Map<String, String>) {
             }
         }
         users = load(Folders.users)
+        profiles = load(Folders.profiles)
         brands = load(Folders.brands)
         models = load(Folders.models)
         parts = load(Folders.parts)
@@ -71,14 +77,16 @@ class Db(val files: Map<String, String>) {
         inquiries = load(Folders.inquiries)
         invoices = load(Folders.invoices)
         movements = load(Folders.movements)
-        counters = files[Folders.COUNTERS]?.let {
+        fun <T> single(path: String, serializer: KSerializer<T>): T? = files[path]?.let {
             try {
-                PrettyJson.decodeFromString(Counters.serializer(), it)
+                PrettyJson.decodeFromString(serializer, it)
             } catch (e: IllegalArgumentException) {
-                bad += Folders.COUNTERS
+                bad += path
                 null
             }
-        } ?: Counters()
+        }
+        counters = single(Folders.COUNTERS, Counters.serializer()) ?: Counters()
+        idKey = single(Folders.ID_KEY, IdKey.serializer())
         unreadable = bad
     }
 
@@ -86,6 +94,21 @@ class Db(val files: Map<String, String>) {
         movements.values.groupingBy { it.partId }.fold(0) { sum, m -> sum + m.qty }
 
     fun stock(partId: String): Int = stockByPart[partId] ?: 0
+
+    /** Read only when asked for, because these files are large. Null when there is no card. */
+    fun idCard(username: String): IdCard? = files[Folders.idCards.path(username)]?.let {
+        try {
+            PrettyJson.decodeFromString(IdCard.serializer(), it)
+        } catch (e: IllegalArgumentException) {
+            null
+        }
+    }?.takeIf { it.sealed.isNotEmpty() }
+
+    fun profile(username: String): Profile = profiles[username] ?: Profile(username)
+
+    /** A technician's picture comes from the login linked to them. */
+    fun technicianPhoto(id: String): String? =
+        users.values.firstOrNull { it.active && it.technicianId == id }?.let { profiles[it.username]?.photo }
 
     fun customerByPhone(phone: String): Customer? {
         val key = phoneKey(phone)

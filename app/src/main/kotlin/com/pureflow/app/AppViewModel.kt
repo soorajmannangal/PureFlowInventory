@@ -8,11 +8,14 @@ import androidx.core.content.pm.PackageInfoCompat
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.pureflow.core.ChangePassword
+import com.pureflow.core.IdVault
 import com.pureflow.core.Op
 import com.pureflow.core.Passwords
 import com.pureflow.core.Release
+import com.pureflow.core.Role
 import com.pureflow.core.RuleException
 import com.pureflow.core.SaveResult
+import com.pureflow.core.SetIdKey
 import com.pureflow.core.SetupCode
 import com.pureflow.core.SyncEngine
 import com.pureflow.core.SyncState
@@ -41,6 +44,8 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     var ready by mutableStateOf(false); private set
     var username by mutableStateOf<String?>(null); private set
     var repo by mutableStateOf(""); private set
+    /** Opens ID cards; only owners' phones have it. */
+    var idSecret by mutableStateOf<String?>(null); private set
     var sync by mutableStateOf<SyncState?>(null); private set
     var signedIn by mutableStateOf(false); private set
     var busy by mutableStateOf(false); private set
@@ -58,6 +63,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             signedIn = app.setupStore.signedIn
             username = code?.username
             repo = code?.repo ?: ""
+            idSecret = code?.idSecret
             if (found != null) watch(found)
             ready = true
         }
@@ -123,6 +129,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             signedIn = false
             username = code.username
             repo = code.repo
+            idSecret = app.setupStore.load()?.idSecret
             watch(e)
         }
     }
@@ -132,8 +139,33 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         if (ok) remember(true) else say("Wrong password")
     }
 
-    /** A code that sets up another person's phone with the key this phone already uses. */
-    fun codeWithMyKey(username: String): String? = app.setupStore.load()?.copy(username = username)?.encode()
+    /** A code that sets up another person's phone, with [key] or else the GitHub key this phone already uses. */
+    fun setupCode(user: User, key: String?): String? {
+        val mine = app.setupStore.load() ?: return null
+        return mine.copy(username = user.username, token = key ?: mine.token, idSecret = mine.idSecret.takeIf { user.role == Role.OWNER }).encode()
+    }
+
+    /** Makes the lock for ID cards the first time an owner is online, so staff can add theirs. */
+    fun ensureIdKey(user: User) {
+        val s = sync ?: return
+        if (user.role == Role.OWNER && s.loaded && s.db.idKey == null && !s.offline && !s.syncing && s.accessProblem == null) work { makeIdKey(user) }
+    }
+
+    /** Starts again with a new lock when no owner's phone can open the old cards any more. */
+    fun replaceIdKey(user: User) = work { makeIdKey(user) }
+
+    private suspend fun makeIdKey(user: User) {
+        val before = app.setupStore.load() ?: return
+        val (key, secret) = withContext(Dispatchers.Default) { IdVault.create() }
+        // Kept first: a lock whose key was lost in a crash would be worse than no lock.
+        app.setupStore.save(before.copy(idSecret = secret), staySignedIn = true)
+        try {
+            engine?.submit(SetIdKey(newId(), user.username, nowIso(), key, sync?.db?.idKey?.id))
+            idSecret = secret
+        } catch (refused: RuleException) {
+            app.setupStore.save(before, staySignedIn = true)
+        }
+    }
 
     fun signOut() = remember(false)
 

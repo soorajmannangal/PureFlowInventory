@@ -31,8 +31,9 @@ class PureFlowApp : Application() {
     fun install(code: SetupCode): SyncEngine {
         val current = setupStore.load()
         // A replacement code for the same person keeps saves that have not been sent yet.
-        if (current == null || current.repo != code.repo || current.username != code.username) dataFile.delete()
-        setupStore.save(code)
+        val samePerson = current != null && current.repo == code.repo && current.username == code.username
+        if (!samePerson) dataFile.delete()
+        setupStore.save(if (samePerson && code.idSecret == null) code.copy(idSecret = current.idSecret) else code)
         engine = null
         return engine()!!
     }

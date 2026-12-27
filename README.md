@@ -15,6 +15,8 @@ Every save is an operation in `core/.../Ops.kt` that checks its rules against th
 
 Roles (owner, accountant, technician) are enforced by the app only. A phone's key can technically read and write the whole data repository. Phones may share a key, but then a lost phone can only be cut off by replacing that key on all of them; a key per person avoids that.
 
+ID cards in staff profiles are encrypted before they are saved (`core/.../IdVault.kt`). The key that opens them is only on owners' phones and travels in an owner's setup code.
+
 ## Setting up phones
 
 1. On GitHub, create a fine-grained personal access token for the data repository only, with **Contents: Read and write**.

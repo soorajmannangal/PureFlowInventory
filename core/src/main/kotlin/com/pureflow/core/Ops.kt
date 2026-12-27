@@ -384,6 +384,67 @@ data class ResetPassword(
     }
 }
 
+private fun User.needProfile(db: Db, of: String) {
+    rule(canSeeProfile(of)) { "Your role does not allow this" }
+    rule(of in db.users) { "User not found" }
+}
+
+/** Saves the contact details of a profile. The photo and ID card have their own saves. */
+@Serializable @SerialName("save-profile")
+data class SaveProfile(override val id: String, override val by: String, override val at: String, val profile: Profile) : Op() {
+    override val summary get() = "Save profile of ${profile.username}"
+    override fun run(db: Db, user: User): Map<String, String> {
+        user.needProfile(db, profile.username)
+        rule(profile.phone.isBlank() || phoneKey(profile.phone).length >= 6) { "Check the phone number" }
+        return mapOf(Folders.profiles.write(db.profile(profile.username).copy(
+            phone = profile.phone.trim(), address = profile.address.trim(),
+            emergencyName = profile.emergencyName.trim(), emergencyPhone = profile.emergencyPhone.trim(),
+        )))
+    }
+}
+
+/** Sets the profile photo, or removes it when [photo] is null. */
+@Serializable @SerialName("save-photo")
+data class SavePhoto(override val id: String, override val by: String, override val at: String, val username: String, val photo: String?) : Op() {
+    override val summary get() = "Save photo of $username"
+    override fun run(db: Db, user: User): Map<String, String> {
+        user.needProfile(db, username)
+        rule((photo?.length ?: 0) <= 150_000) { "That photo is too large" }
+        return mapOf(Folders.profiles.write(db.profile(username).copy(photo = photo)))
+    }
+}
+
+/** Saves an ID card that is already locked, or removes it when [type] is null. The full number never appears here. */
+@Serializable @SerialName("save-id-card")
+data class SaveIdCard(
+    override val id: String, override val by: String, override val at: String,
+    val card: IdCard, val type: IdType?, val last: String,
+) : Op() {
+    override val summary get() = if (type == null) "Remove ID card of ${card.username}" else "Save ID card of ${card.username}"
+    override fun run(db: Db, user: User): Map<String, String> {
+        user.needProfile(db, card.username)
+        val profile = db.profile(card.username)
+        if (type == null) {
+            return mapOf(Folders.idCards.write(IdCard(card.username)), Folders.profiles.write(profile.copy(idType = null, idLast = "", idAddedAt = null)))
+        }
+        rule(card.sealed.isNotEmpty() && card.keyId == db.idKey?.id) { "The lock for ID cards has changed. Add the card again" }
+        rule(last.length <= 4) { "Only the last four characters may be saved openly" }
+        return mapOf(Folders.idCards.write(card), Folders.profiles.write(profile.copy(idType = type, idLast = last, idAddedAt = at)))
+    }
+}
+
+/** Publishes the key that locks ID cards. [replaces] is the id of the key it takes over from, if any. */
+@Serializable @SerialName("set-id-key")
+data class SetIdKey(override val id: String, override val by: String, override val at: String, val key: IdKey, val replaces: String? = null) : Op() {
+    override val summary get() = "Set the lock for ID cards"
+    override fun run(db: Db, user: User): Map<String, String> {
+        if (db.idKey == key) return emptyMap()
+        user.need(Action.MANAGE_USERS)
+        rule(db.idKey?.id == replaces) { "Another owner has already set this up" }
+        return mapOf(Folders.ID_KEY to PrettyJson.encodeToString(IdKey.serializer(), key) + "\n")
+    }
+}
+
 /** The app checks the current password first; [previous] guards against a reset that happened meanwhile. */
 @Serializable @SerialName("change-password")
 data class ChangePassword(

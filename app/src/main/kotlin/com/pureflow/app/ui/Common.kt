@@ -25,6 +25,7 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
 import com.pureflow.app.R
 import com.pureflow.app.UpdateState
 import com.pureflow.core.*
@@ -54,8 +55,12 @@ class Session(
     val installUpdate: () -> Unit,
     val checkForUpdate: () -> Unit,
     val shareApp: () -> Unit,
-    /** A setup code for someone else that reuses this phone's own key. */
-    val codeWithMyKey: (username: String) -> String?,
+    /** A setup code for someone else, with the given GitHub key or else this phone's own. */
+    val setupCode: (user: User, key: String?) -> String?,
+    /** Opens ID cards; only owners' phones have it. */
+    val idSecret: String?,
+    val replaceIdKey: () -> Unit,
+    val scanCode: () -> Unit,
 ) {
     val db get() = sync.db
     fun can(action: Action) = user.can(action)
@@ -299,15 +304,15 @@ val LocalInlineDialogs = staticCompositionLocalOf { false }
 @Composable
 fun FormDialog(
     title: String, confirm: String, enabled: Boolean, onClose: () -> Unit, onConfirm: () -> Unit,
-    dismiss: String = "Cancel", content: @Composable ColumnScope.() -> Unit,
+    dismiss: String? = "Cancel", content: @Composable ColumnScope.() -> Unit,
 ) {
     val body: @Composable () -> Unit = {
         Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp), content = content)
     }
     val yes: @Composable () -> Unit = { TextButton(onConfirm, enabled = enabled) { Text(confirm) } }
-    val no: @Composable () -> Unit = { TextButton(onClose) { Text(dismiss) } }
+    val no: @Composable () -> Unit = { if (dismiss != null) TextButton(onClose) { Text(dismiss) } }
     if (!LocalInlineDialogs.current) return AlertDialog(onClose, title = { Text(title) }, text = body, confirmButton = yes, dismissButton = no)
-    Surface(Modifier.fillMaxSize()) {
+    Surface(Modifier.zIndex(1f).fillMaxSize()) {
         Column(Modifier.padding(24.dp)) { Heading(title); body(); Row { no(); yes() } }
     }
 }

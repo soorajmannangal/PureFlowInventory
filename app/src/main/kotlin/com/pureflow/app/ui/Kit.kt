@@ -1,6 +1,7 @@
 package com.pureflow.app.ui
 
 import androidx.annotation.DrawableRes
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -16,6 +17,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -79,7 +81,9 @@ fun StatusChip(r: ServiceRequest) = when (r.status) {
 private val avatarTones = listOf(Tone.WATER, Tone.VIOLET, Tone.GOOD, Tone.WARN)
 
 @Composable
-fun Avatar(name: String, size: Dp = 44.dp) {
+fun Avatar(name: String, size: Dp = 44.dp, photo: String? = null) {
+    val picture = rememberPicture(photo)
+    if (picture != null) return Image(picture, null, Modifier.size(size).clip(CircleShape), contentScale = ContentScale.Crop)
     val tone = avatarTones[name.hashCode().absoluteValue % avatarTones.size]
     val initials = name.split(' ').filter { it.isNotBlank() }.let { words ->
         if (words.size > 1) "${words.first().first()}${words.last().first()}" else name.trim().take(2)

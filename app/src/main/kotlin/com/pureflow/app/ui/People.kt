@@ -77,7 +77,7 @@ fun TechniciansScreen(s: Session, go: (String) -> Unit, back: () -> Unit) {
             if (list.isEmpty()) item { Empty(R.drawable.ic_engineering, "No technicians yet", "Add the people who visit customers, so you can give them jobs.") }
             items(list, key = { it.id }) { t ->
                 val open = s.db.openJobs(t.id).size
-                ItemCard(t.name, listOf(t.phone, t.details).filter(String::isNotBlank).joinToString("\n"), { Avatar(t.name, 48.dp) }, { if (t.phone.isNotBlank()) CallButton(t.phone) }, {
+                ItemCard(t.name, listOf(t.phone, t.details).filter(String::isNotBlank).joinToString("\n"), { Avatar(t.name, 48.dp, s.db.technicianPhoto(t.id)) }, { if (t.phone.isNotBlank()) CallButton(t.phone) }, {
                     if (!t.active) Chip("Not active", Tone.QUIET, R.drawable.ic_block)
                     else if (open == 0) Chip("Free", Tone.GOOD, R.drawable.ic_check_circle)
                     else Chip(if (open == 1) "1 open job" else "$open open jobs", Tone.WATER, R.drawable.ic_build)
@@ -102,7 +102,7 @@ fun TechnicianScreen(s: Session, id: String, go: (String) -> Unit, back: () -> U
             if (t == null) return@PageList
             item {
                 Panel {
-                    Item(t.name, listOf(t.phone, t.details).filter(String::isNotBlank).joinToString("\n"), leading = { Avatar(t.name, 56.dp) }, chips = {
+                    Item(t.name, listOf(t.phone, t.details).filter(String::isNotBlank).joinToString("\n"), leading = { Avatar(t.name, 56.dp, s.db.technicianPhoto(t.id)) }, chips = {
                         if (t.active) Chip("Active", Tone.GOOD, R.drawable.ic_check_circle) else Chip("Not active", Tone.QUIET, R.drawable.ic_block)
                     })
                     ContactRow(t.phone)
@@ -163,7 +163,7 @@ fun ReportsScreen(s: Session, back: () -> Unit) {
             Panel("Sales by technician") {
                 if (work.isEmpty()) Hint("No invoices in this period.")
                 for (w in work) Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Item(w.technician.name, if (w.jobs == 1) "1 job" else "${w.jobs} jobs", leading = { Avatar(w.technician.name, 36.dp) }, end = { Text(rupees(w.paise), style = MaterialTheme.typography.titleSmall) })
+                    Item(w.technician.name, if (w.jobs == 1) "1 job" else "${w.jobs} jobs", leading = { Avatar(w.technician.name, 36.dp, s.db.technicianPhoto(w.technician.id)) }, end = { Text(rupees(w.paise), style = MaterialTheme.typography.titleSmall) })
                     Meter(w.paise.toFloat() / maxOf(work.first().paise, 1))
                 }
             }

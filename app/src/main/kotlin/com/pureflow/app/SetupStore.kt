@@ -21,10 +21,10 @@ class SetupStore(context: Context) {
         get() = prefs.getBoolean("signedIn", false)
         set(value) = prefs.edit().putBoolean("signedIn", value).apply()
 
-    fun save(code: SetupCode) {
+    fun save(code: SetupCode, staySignedIn: Boolean = false) {
         val cipher = Cipher.getInstance(TRANSFORMATION).apply { init(Cipher.ENCRYPT_MODE, key()) }
         val data = cipher.doFinal(Json.encodeToString(SetupCode.serializer(), code).encodeToByteArray())
-        prefs.edit().putString("setup", encode(cipher.iv) + "." + encode(data)).putBoolean("signedIn", false).commit()
+        prefs.edit().putString("setup", encode(cipher.iv) + "." + encode(data)).putBoolean("signedIn", staySignedIn && signedIn).commit()
     }
 
     /** Null when the phone is not set up, or its key store was wiped and it has to be set up again. */

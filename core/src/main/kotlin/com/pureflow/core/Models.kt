@@ -27,6 +27,32 @@ data class User(
     val password: PasswordHash? = null,
 )
 
+@Serializable
+enum class IdType(val label: String) { AADHAAR("Aadhaar card"), LICENCE("Driving licence"), VOTER("Voter ID"), PAN("PAN card") }
+
+/** Kept apart from [User] so that a phone on an older version, which rewrites user files, cannot drop it. */
+@Serializable
+data class Profile(
+    val username: String,
+    val phone: String = "",
+    val address: String = "",
+    val emergencyName: String = "",
+    val emergencyPhone: String = "",
+    /** A small base64 JPEG. */
+    val photo: String? = null,
+    val idType: IdType? = null,
+    /** The last four characters only. The full number is locked inside the [IdCard]. */
+    val idLast: String = "",
+    val idAddedAt: String? = null,
+) {
+    val steps: List<Pair<String, Boolean>> get() = listOf("Photo" to (photo != null), "Phone number" to phone.isNotBlank(), "ID card" to (idType != null))
+    val done: Int get() = steps.count { it.second }
+    val complete: Boolean get() = done == steps.size
+}
+
+/** An ID card locked with the [IdKey] named by [keyId]. Empty after the card was removed. */
+@Serializable data class IdCard(val username: String, val keyId: String = "", val sealed: String = "")
+
 @Serializable data class Brand(val id: String, val name: String, val details: String = "")
 @Serializable data class Model(val id: String, val brandId: String, val name: String, val details: String = "")
 @Serializable data class WorkType(val id: String, val name: String)

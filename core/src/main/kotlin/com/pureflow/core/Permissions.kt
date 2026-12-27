@@ -14,6 +14,9 @@ fun User.can(action: Action): Boolean = active && when (role) {
     Role.TECHNICIAN -> false
 }
 
+/** People look after their own profile; an owner can help anyone. */
+fun User.canSeeProfile(of: String): Boolean = active && (username == of || can(Action.MANAGE_USERS))
+
 fun User.canSee(request: ServiceRequest): Boolean =
     can(Action.SEE_ALL_REQUESTS) || request.createdBy == username || isAssigned(request)
 

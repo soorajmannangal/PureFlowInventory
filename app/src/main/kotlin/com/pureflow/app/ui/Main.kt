@@ -78,6 +78,10 @@ fun MainScreen(s: Session, snackbar: SnackbarHostState, start: String = Tab.HOME
             }
             composable("user/{username}") { UserScreen(s, it.arguments!!.getString("username")!!, go, back) }
             composable("user/{username}/edit") { UserFormScreen(s, it.arguments!!.getString("username"), null, back) { back() } }
+            composable("profile/{username}") { ProfileScreen(s, it.arguments!!.getString("username")!!, go, back) }
+            composable("profile/{username}/edit") { ProfileFormScreen(s, it.arguments!!.getString("username")!!, back) }
+            composable("profile/{username}/id") { IdCardFormScreen(s, it.arguments!!.getString("username")!!, back) }
+            composable("profile/{username}/id/open") { IdCardScreen(s, it.arguments!!.getString("username")!!, back) }
             composable("setup-code/{username}") { SetupCodeScreen(s, it.arguments!!.getString("username")!!, back) }
             composable("password") { ChangePasswordScreen(s, back) }
         }

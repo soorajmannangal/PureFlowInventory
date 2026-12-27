@@ -2,9 +2,11 @@ package com.pureflow.app.ui
 
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
@@ -41,7 +43,7 @@ fun HomeScreen(s: Session, go: (String) -> Unit) {
     val overdue = remember(s.db, s.user, today) { s.db.servicesOverdue(today).count { s.user.canSee(it) } }
     val low = remember(s.db) { s.db.lowStock() }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
-        Hero(s, today, open.size)
+        Hero(s, today, open.size, go)
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             UpdateCard(s)
             SyncBanner(s)
@@ -56,6 +58,7 @@ fun HomeScreen(s: Session, go: (String) -> Unit) {
             for (row in quick.chunked(3)) Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 for (q in row) Quick(q.text, q.icon) { go(q.route) }
             }
+            ProfilePrompt(s, go)
             if (s.can(Action.EDIT_LISTS)) GettingStarted(s, go)
             // Technicians already have this number in the header.
             if (s.can(Action.ASSIGN_REQUEST)) Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -93,7 +96,7 @@ fun HomeScreen(s: Session, go: (String) -> Unit) {
 }
 
 @Composable
-private fun Hero(s: Session, today: LocalDate, open: Int) = Column(
+private fun Hero(s: Session, today: LocalDate, open: Int, go: (String) -> Unit) = Column(
     Modifier.fillMaxWidth().clip(RoundedCornerShape(bottomStart = 28.dp, bottomEnd = 28.dp)).background(HeaderBrush).statusBarsPadding().padding(20.dp),
     verticalArrangement = Arrangement.spacedBy(20.dp),
 ) {
@@ -104,7 +107,9 @@ private fun Hero(s: Session, today: LocalDate, open: Int) = Column(
             Text(s.user.name, color = OnHeader, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold)
             Text(today.format(longDay), color = OnHeaderSoft, style = MaterialTheme.typography.bodyMedium)
         }
-        Avatar(s.user.name, 52.dp)
+        Box(Modifier.clip(CircleShape).clickable(onClickLabel = "Open your profile") { go("profile/${s.user.username}") }) {
+            Avatar(s.user.name, 52.dp, s.db.profile(s.user.username).photo)
+        }
     }
     Row(verticalAlignment = Alignment.Bottom) {
         @Composable
@@ -140,6 +145,20 @@ private fun RowScope.Quick(text: String, @DrawableRes icon: Int, onClick: () -> 
     Column(Modifier.padding(6.dp, 12.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
         IconTile(icon, size = 40.dp)
         Text(text, style = MaterialTheme.typography.labelMedium, textAlign = TextAlign.Center)
+    }
+}
+
+/** Asks staff to finish their own profile, until it is complete. */
+@Composable
+private fun ProfilePrompt(s: Session, go: (String) -> Unit) {
+    val p = s.db.profile(s.user.username)
+    if (p.complete || s.user.role == Role.OWNER) return
+    Panel(onClick = { go("profile/${s.user.username}") }) {
+        Item(
+            "Complete your profile", "Still needed: " + p.steps.filter { !it.second }.joinToString(", ") { it.first.replaceFirstChar(Char::lowercase).replace("iD", "ID") },
+            leading = { IconTile(R.drawable.ic_badge, Tone.VIOLET) }, end = { Chevron() },
+        )
+        Meter(p.done / p.steps.size.toFloat(), Tone.VIOLET)
     }
 }
 

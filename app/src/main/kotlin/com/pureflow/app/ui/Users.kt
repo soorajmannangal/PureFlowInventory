@@ -46,7 +46,9 @@ fun UsersScreen(s: Session, go: (String) -> Unit, back: () -> Unit) {
             for ((title, list) in groups) if (list.isNotEmpty()) {
                 item(title) { Heading("$title (${list.size})") }
                 items(list, key = { it.username }) { u ->
-                    ItemCard(u.name + if (u.username == s.user.username) " (you)" else "", "Username ${u.username}", { Avatar(u.name, 48.dp) }, { Chevron() }, { RoleChip(u.role); StateChip(u) }) {
+                    ItemCard(u.name + if (u.username == s.user.username) " (you)" else "", "Username ${u.username}", { Avatar(u.name, 48.dp, s.db.profile(u.username).photo) }, { Chevron() }, {
+                        RoleChip(u.role); StateChip(u); ProfileChip(s.db.profile(u.username))
+                    }) {
                         go("user/${u.username}")
                     }
                 }
@@ -68,8 +70,12 @@ fun UserScreen(s: Session, username: String, go: (String) -> Unit, back: () -> U
         PageColumn(padding) {
             if (u == null) return@PageColumn Hint("User not found.")
             Panel {
-                Item(u.name, "Username ${u.username}", leading = { Avatar(u.name, 64.dp) }, chips = { RoleChip(u.role); StateChip(u) })
+                Item(u.name, "Username ${u.username}", leading = { Avatar(u.name, 64.dp, s.db.profile(u.username).photo) }, chips = { RoleChip(u.role); StateChip(u) })
                 Hint(u.role.about)
+            }
+            Panel {
+                val p = s.db.profile(username)
+                Item("Profile and ID card", p.phone.ifBlank { "No phone number yet" }, leading = { IconTile(R.drawable.ic_badge, Tone.VIOLET) }, end = { Chevron() }, chips = { ProfileChip(p) }) { go("profile/$username") }
             }
             s.db.technicians[u.technicianId]?.let { t ->
                 Panel("Technician") { Item(t.name, t.phone, leading = { IconTile(R.drawable.ic_engineering, Tone.GOOD) }, end = { Chevron() }) { go("technician/${t.id}") } }

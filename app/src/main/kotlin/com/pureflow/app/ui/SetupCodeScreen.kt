@@ -18,7 +18,6 @@ import com.google.zxing.BarcodeFormat
 import com.google.zxing.qrcode.QRCodeWriter
 import com.pureflow.app.R
 import com.pureflow.core.Action
-import com.pureflow.core.SetupCode
 
 private fun qr(text: String): ImageBitmap {
     val m = QRCodeWriter().encode(text, BarcodeFormat.QR_CODE, 0, 0)
@@ -37,6 +36,7 @@ fun SetupCodeScreen(s: Session, username: String, back: () -> Unit) {
     var choice by remember { mutableStateOf(KeyChoice.SHARED) }
     var key by remember { mutableStateOf("") }
     val context = LocalContext.current
+    NoScreenshots()
     Page("Set up phone", back, u?.name) { padding ->
         PageColumn(padding) {
             if (!s.can(Action.MANAGE_USERS) || u == null || !u.active) return@PageColumn Hint("Only an owner can set up a phone, and only for an active user.")
@@ -46,9 +46,8 @@ fun SetupCodeScreen(s: Session, username: String, back: () -> Unit) {
                 FilledTonalButton({ context.openLink(NEW_KEY_PAGE) }, Modifier.fillMaxWidth()) { Text("Make a key on GitHub") }
                 PasswordField("GitHub key", key) { key = it }
             }
-            val code = remember(choice, key, username) {
-                if (choice == KeyChoice.SHARED) s.codeWithMyKey(username)
-                else key.trim().ifEmpty { null }?.let { SetupCode(s.repo, username = username, token = it).encode() }
+            val code = remember(choice, key, u) {
+                if (choice == KeyChoice.SHARED) s.setupCode(u, null) else key.trim().ifEmpty { null }?.let { s.setupCode(u, it) }
             }
             if (code != null) Panel("Scan with ${u.name}'s phone") {
                 Image(remember(code) { qr(code) }, "Setup code for ${u.name}", Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(16.dp)), filterQuality = FilterQuality.None)

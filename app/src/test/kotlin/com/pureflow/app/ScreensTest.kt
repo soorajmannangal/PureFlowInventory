@@ -1,11 +1,17 @@
 package com.pureflow.app
 
 import android.graphics.Bitmap
+import android.net.Uri
+import androidx.activity.compose.LocalActivityResultRegistryOwner
+import androidx.activity.result.ActivityResultRegistry
+import androidx.activity.result.ActivityResultRegistryOwner
+import androidx.activity.result.contract.ActivityResultContract
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.*
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.core.app.ActivityOptionsCompat
 import com.pureflow.app.ui.*
 import com.pureflow.core.*
 import java.io.File
@@ -28,6 +34,31 @@ class ScreensTest {
     private var updateTaps = 0
     private var shareTaps = 0
     private var lastError: String? = null
+    private var idSecret by mutableStateOf<String?>(null)
+
+    /** Stands in for the camera and gallery: every request is answered with [picture] at once. */
+    private val picture = File.createTempFile("picture", ".jpg")
+    private val pictures = object : ActivityResultRegistryOwner {
+        override val activityResultRegistry = object : ActivityResultRegistry() {
+            override fun <I, O> onLaunch(requestCode: Int, contract: ActivityResultContract<I, O>, input: I, options: ActivityOptionsCompat?) {
+                dispatchResult(requestCode, Uri.fromFile(picture))
+            }
+        }
+    }
+
+    private fun drawPicture(width: Int, height: Int, color: Int) {
+        val b = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+        android.graphics.Canvas(b).run {
+            drawColor(color)
+            drawCircle(width / 2f, height * 0.4f, height * 0.2f, android.graphics.Paint().apply { this.color = 0xFFF2C9A0.toInt() })
+            drawCircle(width / 2f, height * 1f, height * 0.36f, android.graphics.Paint().apply { this.color = 0xFF00658A.toInt() })
+        }
+        picture.outputStream().use { b.compress(Bitmap.CompressFormat.JPEG, 90, it) }
+    }
+
+    private fun choosePicture(slot: String) {
+        rule.onNodeWithText(slot).performScrollTo().performClick(); rule.waitForIdle(); tap("Choose from gallery")
+    }
 
     init {
         db = Db(listOf(
@@ -52,12 +83,15 @@ class ScreensTest {
 
     private fun apply(op: Op) { db = db.with(op.apply(db)) }
 
-    private fun show(username: String, start: String = "home", pending: List<Op> = emptyList(), offline: Boolean = false, update: UpdateState? = null) = rule.setContent {
-        PureFlowTheme { CompositionLocalProvider(LocalInlineDialogs provides true) {
+    private fun show(username: String, start: String = "home", pending: List<Op> = emptyList(), offline: Boolean = false, update: UpdateState? = null) =
+        show({ username }, start, pending, offline, update)
+
+    private fun show(username: () -> String, start: String = "home", pending: List<Op> = emptyList(), offline: Boolean = false, update: UpdateState? = null) = rule.setContent {
+        PureFlowTheme { CompositionLocalProvider(LocalInlineDialogs provides true, LocalActivityResultRegistryOwner provides pictures) {
             MainScreen(
-                Session(SyncState(db, true, pending, emptyList(), offline = offline), db.users.getValue(username), false, "o/data",
+                Session(SyncState(db, true, pending, emptyList(), offline = offline), db.users.getValue(username()), false, "o/data",
                     { op, done -> try { apply(op); lastError = null; done() } catch (e: RuleException) { lastError = e.message } },
-                    {}, {}, {}, { _, _, _ -> }, "2.0.0", update, { updateTaps++ }, {}, { shareTaps++ }, { "PF1.$it" }),
+                    {}, {}, {}, { _, _, _ -> }, "2.0.0", update, { updateTaps++ }, {}, { shareTaps++ }, { u, key -> "PF1.${u.username}.$key" }, idSecret, {}, {}),
                 remember { SnackbarHostState() }, start,
             )
         } }
@@ -215,6 +249,43 @@ class ScreensTest {
         tap("Open again"); tap("Mark as sold"); tap("Create invoice")
         rule.onNode(hasSetTextAction() and hasText("Beena")).assertExists()
         rule.onNode(hasSetTextAction() and hasText("Near the bridge, Feroke")).assertExists()
+    }
+
+    @Test fun `staff fill in their profile and only an owner opens the ID card`() {
+        val (key, secret) = IdVault.create()
+        apply(SetIdKey("k", "sooraj", at, key))
+        var viewer by mutableStateOf("kiran")
+        show({ viewer })
+        rule.onNodeWithText("Still needed: photo, phone number, ID card").assertExists(); shot("home-profile-prompt")
+        tap("Complete your profile"); shot("profile-empty")
+        drawPicture(900, 1200, 0xFFB9D8E8.toInt())
+        rule.onNodeWithContentDescription("Add photo", useUnmergedTree = true).performClick(); rule.waitForIdle(); shot("choose-photo"); tap("Choose from gallery")
+        rule.waitUntil(10_000) { db.profile("kiran").photo != null }
+        val small = android.util.Base64.decode(db.profile("kiran").photo, 0).let { android.graphics.BitmapFactory.decodeByteArray(it, 0, it.size) }
+        assertEquals(360 to 360, small.width to small.height)
+        tap("Add contact details"); rule.onNode(hasSetTextAction() and hasText("9847000001")).assertExists()
+        type("Home address (optional)", "Rose Villa, Feroke"); type("Contact name", "Latha"); type("Contact phone", "9847000099"); tap("Save details"); assertNull(lastError)
+
+        tap("Add an Aadhaar card"); drawPicture(1600, 1000, 0xFFF4E3C8.toInt())
+        type("Aadhaar number", "2345"); type("Aadhaar number", "6789"); assertTrue(rule.onAllNodesWithText("Enter all 12 digits, or only the last 4").fetchSemanticsNodes().isNotEmpty())
+        type("Aadhaar number", "0124"); choosePicture("Front")
+        rule.waitUntil(10_000) { rule.onAllNodesWithText("Change front photo").fetchSemanticsNodes().isNotEmpty() }
+        shot("id-form"); tap("Lock and save"); assertNull(lastError)
+        assertTrue(db.profile("kiran").complete); shot("profile")
+        rule.onNodeWithText("Remove").performScrollTo(); shot("profile-lower")
+        rule.onNodeWithText("Open ID card").assertDoesNotExist()
+        assertTrue(db.files.values.none { "234567890124" in it })
+
+        viewer = "sooraj"; rule.waitForIdle()
+        tap("Open ID card"); rule.onNodeWithText("This phone cannot open ID cards yet").assertExists(); shot("id-no-key")
+        idSecret = secret
+        rule.waitUntil(10_000) { rule.onAllNodesWithText("2345 6789 0124").fetchSemanticsNodes().isNotEmpty() }
+        rule.onNodeWithContentDescription("Front of the card").assertExists(); shot("id-open")
+    }
+
+    @Test fun `ID cards wait until an owner has made the lock`() {
+        show("kiran", "more"); tap("Your profile, photo and ID card"); tap("Add an Aadhaar card")
+        rule.onNodeWithText("Not ready yet").assertExists()
     }
 
     @Test fun `technicians and services due`() {

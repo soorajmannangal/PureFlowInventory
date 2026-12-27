@@ -36,7 +36,10 @@ fun MoreScreen(s: Session, go: (String) -> Unit) {
         PageColumn(padding) {
             if (s.update != null) UpdateCard(s)
             Panel {
-                Item(s.user.name, "Username ${s.user.username}", leading = { Avatar(s.user.name, 56.dp) }, chips = { RoleChip(s.user.role) })
+                val mine = s.db.profile(s.user.username)
+                Item(s.user.name, "Your profile, photo and ID card", leading = { Avatar(s.user.name, 60.dp, mine.photo) }, end = { Chevron() }, chips = {
+                    RoleChip(s.user.role); ProfileChip(mine)
+                }) { go("profile/${s.user.username}") }
             }
             group(
                 "Business",
