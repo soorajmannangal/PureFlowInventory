@@ -156,10 +156,18 @@ private fun TotalRow(paise: Long) = Row(verticalAlignment = Alignment.CenterVert
 }
 
 @Composable
-fun NewInvoiceScreen(s: Session, fromRequest: String?, back: () -> Unit) {
+fun NewInvoiceScreen(s: Session, fromRequest: String?, fromInquiry: String?, back: () -> Unit) {
     val opId = remember { newId() }
     val start = remember { fromRequest?.let { s.db.requests[it] } }
-    val customer = remember { CustomerForm().apply { start?.let { phone = s.db.customers[it.customerId]?.phone ?: "" } } }
+    val customer = remember {
+        CustomerForm().apply {
+            start?.let { phone = s.db.customers[it.customerId]?.phone ?: "" }
+            s.db.inquiries[fromInquiry]?.let { q ->
+                phone = q.phone; name = q.name
+                address = listOf(q.address, q.place).filter(String::isNotBlank).joinToString(", ")
+            }
+        }
+    }
     var request by remember { mutableStateOf(start) }
     var technician by remember {
         mutableStateOf(s.db.technicians[if (s.can(Action.INVOICE_ANYONE)) start?.technicianId else s.user.technicianId])

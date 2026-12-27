@@ -1,6 +1,6 @@
 # PureFlow
 
-Android app for a water-purifier service business: service requests, invoices, spare-part stock and service reminders. It replaces the Windows program, which is kept on the `legacy-windows` branch.
+Android app for a water-purifier service business: sale inquiries, service requests, invoices, spare-part stock and service reminders. It replaces the Windows program, which is kept on the `legacy-windows` branch.
 
 There is no server. The app reads and writes a **private** GitHub repository, one JSON file per record and one commit per save.
 

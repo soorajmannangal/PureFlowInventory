@@ -198,6 +198,48 @@ data class RejectRequest(
     }
 }
 
+/** Adds a sale inquiry, or changes the details of an open one. */
+@Serializable @SerialName("save-inquiry")
+data class SaveInquiry(
+    override val id: String, override val by: String, override val at: String, val inquiry: Inquiry, val isNew: Boolean,
+) : Op() {
+    override val summary get() = "Save inquiry ${inquiry.name}"
+    override fun run(db: Db, user: User): Map<String, String> {
+        val before = db.inquiries[inquiry.id]
+        if (isNew && before != null) return emptyMap()
+        user.need(Action.MANAGE_INQUIRIES)
+        rule(phoneKey(inquiry.phone).length >= 6) { "Enter the phone number" }
+        val clean = inquiry.copy(
+            name = name(inquiry.name, "customer's name"), phone = inquiry.phone.trim(), place = inquiry.place.trim(), address = inquiry.address.trim(),
+            interest = inquiry.interest.trim(), notes = inquiry.notes.trim(), createdBy = by, createdAt = at,
+            status = InquiryStatus.OPEN, closedAt = null, lostReason = null,
+        )
+        if (isNew) return mapOf(Folders.inquiries.write(clean))
+        rule(before != null) { "Inquiry not found" }
+        rule(before!!.status == InquiryStatus.OPEN) { "This inquiry is already closed" }
+        return mapOf(Folders.inquiries.write(clean.copy(createdBy = before.createdBy, createdAt = before.createdAt)))
+    }
+}
+
+/** Closes an inquiry as sold or not sold, or opens it again. */
+@Serializable @SerialName("set-inquiry-status")
+data class SetInquiryStatus(
+    override val id: String, override val by: String, override val at: String,
+    val inquiryId: String, val status: InquiryStatus, val reason: String = "",
+) : Op() {
+    override val summary get() = "Mark inquiry as ${status.label.lowercase()}"
+    override fun run(db: Db, user: User): Map<String, String> {
+        user.need(Action.MANAGE_INQUIRIES)
+        val q = db.inquiries[inquiryId] ?: throw RuleException("Inquiry not found")
+        if (q.status == status) return emptyMap()
+        rule(q.status == InquiryStatus.OPEN || status == InquiryStatus.OPEN) { "This inquiry is already closed" }
+        return mapOf(Folders.inquiries.write(q.copy(
+            status = status, closedAt = if (status == InquiryStatus.OPEN) null else at,
+            lostReason = if (status == InquiryStatus.LOST) name(reason, "reason") else null,
+        )))
+    }
+}
+
 @Serializable @SerialName("create-invoice")
 data class CreateInvoice(
     override val id: String, override val by: String, override val at: String,

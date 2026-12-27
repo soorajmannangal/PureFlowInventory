@@ -137,7 +137,7 @@ class ScreensTest {
         tap("Stock"); rule.onNodeWithText("New part").assertDoesNotExist()
         tap("More")
         tap("Share the app"); assertEquals(1, shareTaps)
-        for (hidden in listOf("Customers", "Brands", "Stock movements", "Reports", "Users", "Technicians")) rule.onNodeWithText(hidden).assertDoesNotExist()
+        for (hidden in listOf("Customers", "Sale inquiries", "Brands", "Stock movements", "Reports", "Users", "Technicians")) rule.onNodeWithText(hidden).assertDoesNotExist()
     }
 
     @Test fun `stock add, remove and refuse`() {
@@ -198,6 +198,23 @@ class ScreensTest {
         show("meera", "more"); rule.onNodeWithText("Users").assertDoesNotExist()
         tap("Reports"); tap("12 months"); shot("reports")
         rule.onNodeWithText("Sales by technician").assertExists()
+    }
+
+    @Test fun `accountant takes a sale inquiry through to an invoice`() {
+        show("meera"); tap("New inquiry")
+        rule.onNodeWithText("Enter the customer's name").assertExists()
+        type("Customer name", "Beena"); type("Phone number", "9847055555"); type("Place", "Feroke"); type("Address", "Near the bridge")
+        shot("new-inquiry"); type("Interested in (optional)", "RO purifier"); tap("Save inquiry"); assertNull(lastError)
+        val q = db.inquiries.values.single()
+        assertEquals(listOf("Beena", "9847055555", "Feroke", "Near the bridge", "meera"), listOf(q.name, q.phone, q.place, q.address, q.createdBy))
+        shot("home-accountant"); tap("See all (1)"); shot("inquiries"); tap("Beena"); shot("inquiry")
+        rule.onNodeWithContentDescription("Edit inquiry").performClick(); rule.waitForIdle()
+        rule.onNode(isToggleable()).performScrollTo().performClick(); tap("Save inquiry")
+        assertEquals("${today.plusDays(2)}", db.inquiries.getValue(q.id).followUpDate)
+        tap("Close as not sold"); type("Reason", "Price"); tap("Close inquiry"); assertEquals(InquiryStatus.LOST, db.inquiries.getValue(q.id).status)
+        tap("Open again"); tap("Mark as sold"); tap("Create invoice")
+        rule.onNode(hasSetTextAction() and hasText("Beena")).assertExists()
+        rule.onNode(hasSetTextAction() and hasText("Near the bridge, Feroke")).assertExists()
     }
 
     @Test fun `technicians and services due`() {

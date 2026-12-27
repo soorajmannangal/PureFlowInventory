@@ -41,6 +41,7 @@ fun MoreScreen(s: Session, go: (String) -> Unit) {
             group(
                 "Business",
                 Entry(R.drawable.ic_groups, "Customers", "Contacts and full history") { go("customers") }.takeIf { s.can(Action.SEE_CUSTOMERS) },
+                Entry(R.drawable.ic_storefront, "Sale inquiries", "People who want to buy a purifier") { go("inquiries") }.takeIf { s.can(Action.MANAGE_INQUIRIES) },
                 Entry(R.drawable.ic_event_repeat, "Services due", "Who to call next") { go("due") },
                 Entry(R.drawable.ic_bar_chart, "Reports", "Sales, technicians and parts used") { go("reports") }.takeIf { s.can(Action.SEE_SALES) },
                 Entry(R.drawable.ic_swap_vert, "Stock movements", "What went in and out, and who did it") { go("movements") }.takeIf { s.can(Action.CHANGE_STOCK) },

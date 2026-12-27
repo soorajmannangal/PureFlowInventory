@@ -144,6 +144,25 @@ class OpsTest {
         assertEquals(emptyList(), db.servicesOverdue(today))
     }
 
+    @Test fun `sale inquiry is added, edited, closed and opened again`() {
+        fun q(name: String = " Beena ", phone: String = "9847055555") = Inquiry("q1", name, phone, "Feroke", "Near the bridge", followUpDate = "2026-12-27", createdBy = "", createdAt = "")
+        assertContains(refused(SaveInquiry("q1", "kiran", AT, q(), true)), "role")
+        assertContains(refused(SaveInquiry("q1", "office", AT, q(phone = "12"), true)), "phone number")
+        assertContains(refused(SaveInquiry("q1", "office", AT, q(name = " "), true)), "name")
+        val add = SaveInquiry("q1", "office", AT, q(), true); run(add)
+        assertEquals("Beena", db.inquiries.getValue("q1").name); assertEquals("office", db.inquiries.getValue("q1").createdBy)
+        assertEquals(listOf("q1"), db.inquiriesToCall(java.time.LocalDate.parse("2026-12-27")).map { it.id })
+        assertEquals(emptyList(), db.inquiriesToCall(java.time.LocalDate.parse("2026-12-26")))
+        run(SaveInquiry(id(), "owner", AT, q(name = "Beena K"), false))
+        assertEquals("office", db.inquiries.getValue("q1").createdBy); assertEquals(emptyMap(), add.apply(db))
+        assertContains(refused(SetInquiryStatus(id(), "office", AT, "q1", InquiryStatus.LOST)), "reason")
+        val lost = SetInquiryStatus(id(), "office", AT, "q1", InquiryStatus.LOST, "Price"); run(lost); assertEquals(emptyMap(), lost.apply(db))
+        assertContains(refused(SaveInquiry(id(), "owner", AT, q(), false)), "already closed")
+        assertContains(refused(SetInquiryStatus(id(), "office", AT, "q1", InquiryStatus.SOLD)), "already closed")
+        run(SetInquiryStatus(id(), "office", AT, "q1", InquiryStatus.OPEN)); assertNull(db.inquiries.getValue("q1").lostReason)
+        run(SetInquiryStatus(id(), "office", AT, "q1", InquiryStatus.SOLD)); assertEquals(InquiryStatus.SOLD, db.inquiries.getValue("q1").status)
+    }
+
     @Test fun `password hashing`() {
         val h = Passwords.hash("correct horse", 1000)
         assertTrue(Passwords.matches("correct horse", h))

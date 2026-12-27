@@ -21,6 +21,7 @@ object Folders {
     val workTypes = Folder("data/work-types", WorkType.serializer()) { it.id }
     val customers = Folder("data/customers", Customer.serializer()) { it.id }
     val requests = Folder("data/requests", ServiceRequest.serializer()) { it.id }
+    val inquiries = Folder("data/inquiries", Inquiry.serializer()) { it.id }
     val invoices = Folder("data/invoices", Invoice.serializer()) { it.id }
     val movements = Folder("data/movements", Movement.serializer()) { it.id }
     const val COUNTERS = "data/counters.json"
@@ -41,6 +42,7 @@ class Db(val files: Map<String, String>) {
     val workTypes: Map<String, WorkType>
     val customers: Map<String, Customer>
     val requests: Map<String, ServiceRequest>
+    val inquiries: Map<String, Inquiry>
     val invoices: Map<String, Invoice>
     val movements: Map<String, Movement>
     val counters: Counters
@@ -66,6 +68,7 @@ class Db(val files: Map<String, String>) {
         workTypes = load(Folders.workTypes)
         customers = load(Folders.customers)
         requests = load(Folders.requests)
+        inquiries = load(Folders.inquiries)
         invoices = load(Folders.invoices)
         movements = load(Folders.movements)
         counters = files[Folders.COUNTERS]?.let {

@@ -45,11 +45,16 @@ fun HomeScreen(s: Session, go: (String) -> Unit) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             UpdateCard(s)
             SyncBanner(s)
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Quick("New request", R.drawable.ic_build) { go("request/new") }
-                if (s.can(Action.INVOICE_ANYONE)) Quick("New invoice", R.drawable.ic_receipt_long) { go("invoice/new") }
-                if (s.can(Action.SEE_CUSTOMERS)) Quick("Customers", R.drawable.ic_groups) { go("customers") }
-                if (s.can(Action.MANAGE_USERS)) Quick("Users", R.drawable.ic_person_add) { go("users") } else Quick("Services due", R.drawable.ic_event_repeat) { go("due") }
+            val quick = listOfNotNull(
+                Shortcut("New request", R.drawable.ic_build, "request/new"),
+                Shortcut("New invoice", R.drawable.ic_receipt_long, "invoice/new").takeIf { s.can(Action.INVOICE_ANYONE) },
+                Shortcut("New inquiry", R.drawable.ic_storefront, "inquiry/new").takeIf { s.can(Action.MANAGE_INQUIRIES) },
+                Shortcut("Customers", R.drawable.ic_groups, "customers").takeIf { s.can(Action.SEE_CUSTOMERS) },
+                Shortcut("Services due", R.drawable.ic_event_repeat, "due"),
+                Shortcut("Users", R.drawable.ic_person_add, "users").takeIf { s.can(Action.MANAGE_USERS) },
+            )
+            for (row in quick.chunked(3)) Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                for (q in row) Quick(q.text, q.icon) { go(q.route) }
             }
             if (s.can(Action.EDIT_LISTS)) GettingStarted(s, go)
             // Technicians already have this number in the header.
@@ -63,6 +68,14 @@ fun HomeScreen(s: Session, go: (String) -> Unit) {
             }
             if (s.can(Action.SEE_SALES) && s.db.invoices.isNotEmpty()) Panel("Sales, last 7 days", action = "Reports", onAction = { go("reports") }) {
                 ColumnChart(remember(s.db, today) { s.db.salesBars(today.minusDays(6), today).toColumns() })
+            }
+            if (s.can(Action.MANAGE_INQUIRIES) && s.db.inquiries.isNotEmpty()) {
+                val calls = remember(s.db, today) { s.db.inquiriesToCall(today) }
+                val openInquiries = s.db.inquiries.values.count { it.status == InquiryStatus.OPEN }
+                Panel("Sale inquiries", action = "See all ($openInquiries)", onAction = { go("inquiries") }) {
+                    if (calls.isEmpty()) Hint("Nobody to call back today.")
+                    for (q in calls.take(3)) InquiryItem(s, q) { go("inquiry/${q.id}") }
+                }
             }
             Panel("Waiting longest", action = "All requests", onAction = { go("requests") }) {
                 if (open.isEmpty()) Hint("No open requests. You are all caught up.")
@@ -118,13 +131,15 @@ private fun Hero(s: Session, today: LocalDate, open: Int) = Column(
     }
 }
 
+private class Shortcut(val text: String, @DrawableRes val icon: Int, val route: String)
+
 @Composable
 private fun RowScope.Quick(text: String, @DrawableRes icon: Int, onClick: () -> Unit) = Surface(
     onClick, Modifier.weight(1f), shape = RoundedCornerShape(18.dp), color = MaterialTheme.colorScheme.surfaceContainerLowest,
 ) {
     Column(Modifier.padding(6.dp, 12.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
         IconTile(icon, size = 40.dp)
-        Text(text, style = MaterialTheme.typography.labelMedium, textAlign = TextAlign.Center, minLines = 2, maxLines = 2)
+        Text(text, style = MaterialTheme.typography.labelMedium, textAlign = TextAlign.Center)
     }
 }
 

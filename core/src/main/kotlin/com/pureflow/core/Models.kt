@@ -62,6 +62,27 @@ data class ServiceRequest(
     val invoiceId: String? = null,
 )
 
+@Serializable
+enum class InquiryStatus(val label: String) { OPEN("Open"), SOLD("Sold"), LOST("Not sold") }
+
+/** Someone who called about buying a purifier. They become a customer with their first invoice. */
+@Serializable
+data class Inquiry(
+    val id: String,
+    val name: String,
+    val phone: String,
+    val place: String = "",
+    val address: String = "",
+    val interest: String = "",
+    val notes: String = "",
+    val followUpDate: String? = null,
+    val status: InquiryStatus = InquiryStatus.OPEN,
+    val createdBy: String,
+    val createdAt: String,
+    val closedAt: String? = null,
+    val lostReason: String? = null,
+)
+
 /** [amountPaise] is the total for the line; quantity does not multiply it. */
 @Serializable
 data class InvoiceLine(val workTypeId: String, val partId: String? = null, val qty: Int = 0, val amountPaise: Long)

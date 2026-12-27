@@ -59,4 +59,9 @@ fun Db.workByTechnician(invoices: List<Invoice>): List<TechnicianWork> =
         .mapNotNull { (id, list) -> technicians[id]?.let { TechnicianWork(it, list.size, list.salesPaise()) } }
         .sortedByDescending { it.paise }
 
+/** Open inquiries whose reminder is today or earlier, longest waiting first. */
+fun Db.inquiriesToCall(today: LocalDate): List<Inquiry> = inquiries.values
+    .filter { it.status == InquiryStatus.OPEN && it.followUpDate != null && LocalDate.parse(it.followUpDate) <= today }
+    .sortedBy { it.followUpDate }
+
 fun Db.lowStock(): List<Part> = parts.values.filter { stock(it.id) <= it.lowStockAt }.sortedBy { stock(it.id) }

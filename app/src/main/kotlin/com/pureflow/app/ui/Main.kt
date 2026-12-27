@@ -52,8 +52,14 @@ fun MainScreen(s: Session, snackbar: SnackbarHostState, start: String = Tab.HOME
             composable("request/new?customer={customer}") { NewRequestScreen(s, it.arguments?.getString("customer"), back) }
             composable("request/{id}") { RequestScreen(s, it.arguments!!.getString("id")!!, go, back) }
             composable("invoices") { InvoicesScreen(s, go) }
-            composable("invoice/new?request={request}") { NewInvoiceScreen(s, it.arguments?.getString("request"), back) }
+            composable("invoice/new?request={request}&inquiry={inquiry}") {
+                NewInvoiceScreen(s, it.arguments?.getString("request"), it.arguments?.getString("inquiry"), back)
+            }
             composable("invoice/{id}") { InvoiceScreen(s, it.arguments!!.getString("id")!!, go, back) }
+            composable("inquiries") { InquiriesScreen(s, go, back) }
+            composable("inquiry/new") { InquiryFormScreen(s, null, back) }
+            composable("inquiry/{id}") { InquiryScreen(s, it.arguments!!.getString("id")!!, go, back) }
+            composable("inquiry/{id}/edit") { InquiryFormScreen(s, it.arguments!!.getString("id"), back) }
             composable("stock") { StockScreen(s, go) }
             composable("part/{id}") { PartScreen(s, it.arguments!!.getString("id")!!, back) }
             composable("movements") { MovementsScreen(s, back) }
