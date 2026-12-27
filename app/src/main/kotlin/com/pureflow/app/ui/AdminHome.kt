@@ -64,10 +64,6 @@ fun AdminHome(s: Session, go: (String) -> Unit) {
         QuickGrid(go, listOf(
             Shortcut("Users", R.drawable.ic_groups, "users"), Shortcut("Activity", R.drawable.ic_history, "activity"), Shortcut("Phones", R.drawable.ic_phone_android, "phones"),
         ))
-        Panel(onClick = { go("reset") }) {
-            if (s.db.settings.testMode) Item("Test mode is on", "Reset to zero before the shop goes live", leading = { IconTile(R.drawable.ic_science, Tone.WARN) }, end = { Chevron() })
-            else Item("The shop is live", "Test mode and reset", leading = { IconTile(R.drawable.ic_rocket_launch, Tone.GOOD) }, end = { Chevron() })
-        }
         Panel("App health") {
             CheckRow(R.drawable.ic_cloud_done, "GitHub connection", s.sync.syncMs?.let { "Last sync took ${seconds(it)}" } ?: "No sync yet", !s.sync.offline && s.sync.accessProblem == null, if (s.sync.offline || s.sync.accessProblem != null) "Down" else "Working")
             CheckRow(R.drawable.ic_bug_report, "Crashes", "Last 7 days, all phones", crashes.isEmpty(), if (crashes.isEmpty()) "None" else "${crashes.size}") { go("phones") }
