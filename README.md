@@ -34,3 +34,7 @@ Never commit `keystore.properties`, the keystore, GitHub keys or business data: 
 ## Test mode
 
 `data/app.json` in the data repository holds the test mode switch. While it is on, the engineering admin can clear all business records under *Test mode and reset*. Update every phone to 2.4.0 or later first: older versions do not know about a reset and could save earlier entries again.
+
+## Messages
+
+Users write to each other in the app. A conversation is stored as one file a day in `data/chats`, so anyone with a key to the data repository can technically read it. Phones check for new messages every few seconds while a conversation is open, every 30 seconds while the app is open, and about every 15 minutes when it is closed.

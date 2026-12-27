@@ -24,7 +24,7 @@ private fun tabsFor(user: User) =
     if (user.admin) listOf(Tab.HOME, Tab.USERS, Tab.ACTIVITY, Tab.MORE) else listOf(Tab.HOME, Tab.REQUESTS, Tab.INVOICES, Tab.STOCK, Tab.MORE)
 
 @Composable
-fun MainScreen(s: Session, snackbar: SnackbarHostState, start: String = Tab.HOME.route) {
+fun MainScreen(s: Session, snackbar: SnackbarHostState, start: String = Tab.HOME.route, openChat: String? = null, onChatOpened: () -> Unit = {}) {
     val nav = rememberNavController()
     val tabs = tabsFor(s.user)
     val route = nav.currentBackStackEntryAsState().value?.destination?.route
@@ -38,6 +38,7 @@ fun MainScreen(s: Session, snackbar: SnackbarHostState, start: String = Tab.HOME
     val back: () -> Unit = { nav.popBackStack() }
     // The same page is a tab for some roles, and opens from More for others.
     fun backUnless(tab: Tab) = back.takeIf { tab !in tabs }
+    LaunchedEffect(openChat) { if (openChat != null) { nav.navigate("chat/$openChat") { launchSingleTop = true }; onChatOpened() } }
     Scaffold(
         snackbarHost = { SnackbarHost(snackbar) },
         bottomBar = {
@@ -75,6 +76,8 @@ fun MainScreen(s: Session, snackbar: SnackbarHostState, start: String = Tab.HOME
             composable("customer/{id}") { CustomerScreen(s, it.arguments!!.getString("id")!!, go, back) }
             composable("technicians") { TechniciansScreen(s, go, back) }
             composable("technician/{id}") { TechnicianScreen(s, it.arguments!!.getString("id")!!, go, back) }
+            composable("messages") { MessagesScreen(s, go, back) }
+            composable("chat/{username}") { ChatScreen(s, it.arguments!!.getString("username")!!, back) }
             composable("team") { TeamScreen(s, go, back) }
             composable("team/{key}") { TeamMemberScreen(s, it.arguments!!.getString("key")!!, go, back) }
             composable("view-home/{key}") { ViewHomeScreen(s, it.arguments!!.getString("key")!!, go, back) }
@@ -122,7 +125,6 @@ fun SyncBanner(s: Session) {
         state.offline -> notice("Offline. You are seeing the last synced data.$waiting", false, "Retry", onAction = s.refresh)
         waiting.isNotEmpty() && !state.syncing -> notice(waiting.trim(), false, "Sync now", onAction = s.refresh)
     }
-    if (s.db.settings.testMode && !s.user.admin) notice("Test mode. What you enter now will be cleared before the shop goes live.", false, icon = R.drawable.ic_science)
     for (r in state.rejected) notice("Not saved: ${r.op.summary} (${time(r.op.at)}). ${r.reason}.", true, "OK") { s.dismiss(r.op.id) }
     if (s.db.unreadable.isNotEmpty()) {
         notice("${s.db.unreadable.size} damaged file(s) in the data repository were skipped, so stock and totals may be wrong. Tell the owner.", true)

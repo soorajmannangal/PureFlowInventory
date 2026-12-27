@@ -41,6 +41,9 @@ fun MoreScreen(s: Session, go: (String) -> Unit) {
                     RoleChip(s.user); ProfileChip(mine)
                 }) { go("profile/${s.user.username}") }
             }
+            Panel {
+                Item("Messages", "Write to the others who use PureFlow", leading = { IconTile(R.drawable.ic_chat, Tone.GOOD, 40.dp) }, end = { UnreadBadge(s.db.unreadMessages(s.user.username).size); Chevron() }) { go("messages") }
+            }
             group(
                 "PureFlow app",
                 Entry(R.drawable.ic_phone_android, "Phones", "Versions, speed and crashes") { go("phones") }.takeIf { s.can(Action.RUN_APP) },

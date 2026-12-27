@@ -231,6 +231,17 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     fun save(op: Op, onDone: () -> Unit) = work { submit(op, onDone) }
 
+    /** For messages: the page shows by itself whether one is waiting, sent or read. */
+    fun saveQuietly(op: Op) {
+        viewModelScope.launch {
+            try {
+                if (engine?.submit(op) == SaveResult.WAITING) app.syncWhenOnline()
+            } catch (refused: RuleException) {
+                say(refused.message!!)
+            }
+        }
+    }
+
     private suspend fun setPassword(user: User, password: String, onDone: () -> Unit) {
         Passwords.problem(password)?.let { return say(it) }
         val hash = withContext(Dispatchers.Default) { Passwords.hash(password) }

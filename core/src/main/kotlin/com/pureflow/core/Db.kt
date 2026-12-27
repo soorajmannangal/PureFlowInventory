@@ -27,6 +27,7 @@ object Folders {
     val inquiries = Folder("data/inquiries", Inquiry.serializer()) { it.id }
     val invoices = Folder("data/invoices", Invoice.serializer()) { it.id }
     val movements = Folder("data/movements", Movement.serializer()) { it.id }
+    val chats = Folder("data/chats", ChatDay.serializer()) { it.id }
     const val SETTINGS = "data/app.json"
     const val ID_KEY = "data/id-key.json"
     const val COUNTERS = "data/counters.json"
@@ -52,6 +53,7 @@ class Db(val files: Map<String, String>) {
     val inquiries: Map<String, Inquiry>
     val invoices: Map<String, Invoice>
     val movements: Map<String, Movement>
+    val chats: Map<String, ChatDay>
     val counters: Counters
     val idKey: IdKey?
     val settings: AppSettings
@@ -82,6 +84,7 @@ class Db(val files: Map<String, String>) {
         inquiries = load(Folders.inquiries)
         invoices = load(Folders.invoices)
         movements = load(Folders.movements)
+        chats = load(Folders.chats)
         fun <T> single(path: String, serializer: KSerializer<T>): T? = files[path]?.let {
             try {
                 PrettyJson.decodeFromString(serializer, it)

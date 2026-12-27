@@ -119,7 +119,7 @@ fun TeamMemberScreen(s: Session, key: String, go: (String) -> Unit, back: () -> 
                 }
             }
             if (hasLogin) Panel("Latest work in the app") {
-                val saves = s.health?.saves?.filter { it.by == key && it.what != CheckIn.SUMMARY }
+                val saves = s.health?.saves?.filter { it.by == key && it.isWork }
                 if (saves == null) Hint(if (s.sync.offline) "Connect to the internet to see this." else "Loading")
                 else if (saves.isEmpty()) Hint("Nothing saved in the last 14 days.")
                 for (save in saves.orEmpty().take(10)) Item(save.what, time(save.at.toString()), leading = { IconTile(R.drawable.ic_history, Tone.QUIET, 36.dp) })

@@ -1,8 +1,10 @@
 package com.pureflow.app
 
+import android.Manifest
 import android.content.Intent
 import android.graphics.Color
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
 import androidx.activity.ComponentActivity
@@ -13,7 +15,10 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
@@ -33,6 +38,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         // Every page has a dark header, so the clock and battery are always drawn light.
+        if (savedInstanceState == null) openChat = intent.getStringExtra(Notifier.OPEN_CHAT)
         enableEdgeToEdge(statusBarStyle = SystemBarStyle.dark(Color.TRANSPARENT))
         lifecycleScope.launch {
             // While the app is open, look for other people's saves. Unchanged checks are free on GitHub.
@@ -68,10 +74,43 @@ class MainActivity : ComponentActivity() {
             else -> MainScreen(
                 Session(sync, user, vm.busy, vm.repo, vm::save, vm::dismiss, vm::refresh, vm::signOut,
                     { now, next, done -> vm.changePassword(user, now, next, done) },
-                    vm.version, vm.update, ::installUpdate, { vm.checkForUpdate(asked = true) }, ::shareApp, vm::setupCode, vm.idSecret, { vm.replaceIdKey(user) }, ::scan, vm.health, vm::loadHealth),
-                snackbar,
+                    vm.version, vm.update, ::installUpdate, { vm.checkForUpdate(asked = true) }, ::shareApp, vm::setupCode, vm.idSecret, { vm.replaceIdKey(user) }, ::scan, vm.health, vm::loadHealth, vm::saveQuietly, ::allowNotifications),
+                snackbar, openChat = openChat, onChatOpened = { openChat = null },
             )
         }
+    }
+
+    /** The conversation of a tapped notification. */
+    private var openChat by mutableStateOf<String?>(null)
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        openChat = intent.getStringExtra(Notifier.OPEN_CHAT)
+    }
+
+    override fun onStart() {
+        super.onStart()
+        pureFlow.visible = true
+        markSeen()
+    }
+
+    override fun onStop() {
+        markSeen()
+        pureFlow.visible = false
+        super.onStop()
+    }
+
+    private val pureFlow get() = application as PureFlowApp
+
+    private fun markSeen() {
+        val db = vm.sync?.db ?: return
+        db.users[vm.username]?.let { pureFlow.notifier.seen(db, it) }
+    }
+
+    private val notificationAnswer = registerForActivityResult(ActivityResultContracts.RequestPermission()) {}
+
+    private fun allowNotifications() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !pureFlow.notifier.allowed) notificationAnswer.launch(Manifest.permission.POST_NOTIFICATIONS)
     }
 
     private val allowInstalls = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {

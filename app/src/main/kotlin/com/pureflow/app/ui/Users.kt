@@ -121,6 +121,9 @@ fun UserScreen(s: Session, username: String, go: (String) -> Unit, back: () -> U
             s.db.technicians[u.technicianId]?.let { t ->
                 Panel("Technician") { Item(t.name, t.phone, leading = { IconTile(R.drawable.ic_engineering, Tone.GOOD) }, end = { Chevron() }) { go("technician/${t.id}") } }
             }
+            if (s.db.canMessage(s.user, u)) Panel {
+                Item("Send a message", "", leading = { IconTile(R.drawable.ic_chat, Tone.GOOD) }, end = { Chevron() }) { go("chat/$username") }
+            }
             if (u.active && !self) Panel("Their work") {
                 if (u.role != Role.OWNER) Item("Performance", "Results, open jobs and latest work", leading = { IconTile(R.drawable.ic_insights, Tone.GOOD) }, end = { Chevron() }) { go("team/$username") }
                 if (!u.admin) Item("See their home page", "What ${u.name} sees when opening PureFlow", leading = { IconTile(R.drawable.ic_visibility) }, end = { Chevron() }) { go("view-home/$username") }

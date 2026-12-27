@@ -5,9 +5,11 @@ import android.content.Context
 import androidx.work.BackoffPolicy
 import androidx.work.Constraints
 import androidx.work.CoroutineWorker
+import androidx.work.ExistingPeriodicWorkPolicy
 import androidx.work.ExistingWorkPolicy
 import androidx.work.NetworkType
 import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import com.pureflow.core.GitHubRemote
@@ -19,6 +21,9 @@ import java.util.concurrent.TimeUnit
 class PureFlowApp : Application() {
     val setupStore by lazy { SetupStore(this) }
     val report by lazy { PhoneReport(this) }
+    val notifier by lazy { Notifier(this) }
+    /** True while the app is on screen. */
+    @Volatile var visible = false
     private var engine: SyncEngine? = null
     var remote: GitHubRemote? = null; private set
     private val dataFile get() = File(filesDir, "data.json")
@@ -33,6 +38,7 @@ class PureFlowApp : Application() {
     fun engine(): SyncEngine? = engine ?: setupStore.load()?.let { code ->
         val github = GitHubRemote(code.repo, code.branch, code.token)
         remote = github
+        checkInBackground()
         SyncEngine(github, dataFile).also { engine = it }
     }
 
@@ -47,6 +53,14 @@ class PureFlowApp : Application() {
         return engine()!!
     }
 
+    /** Looks for new messages while the app is closed. Android allows this at most every 15 minutes. */
+    private fun checkInBackground() {
+        val work = PeriodicWorkRequestBuilder<SyncWorker>(15, TimeUnit.MINUTES)
+            .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
+            .build()
+        WorkManager.getInstance(this).enqueueUniquePeriodicWork("messages", ExistingPeriodicWorkPolicy.KEEP, work)
+    }
+
     fun syncWhenOnline() {
         val work = OneTimeWorkRequestBuilder<SyncWorker>()
             .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
@@ -56,10 +70,15 @@ class PureFlowApp : Application() {
     }
 }
 
-/** Sends waiting saves once the phone is online, even if the app was closed. */
+/** Sends waiting saves and looks for new messages, even if the app was closed. */
 class SyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result {
-        val engine = (applicationContext as PureFlowApp).engine() ?: return Result.success()
-        return if (engine.sync() || engine.state.value.accessProblem != null) Result.success() else Result.retry()
+        val app = applicationContext as PureFlowApp
+        val engine = app.engine() ?: return Result.success()
+        val done = engine.sync()
+        val db = engine.state.value.db
+        val me = db.users[app.setupStore.load()?.username]
+        if (me != null && me.active && app.setupStore.signedIn && !app.visible) app.notifier.announce(db, me)
+        return if (done || engine.state.value.accessProblem != null) Result.success() else Result.retry()
     }
 }

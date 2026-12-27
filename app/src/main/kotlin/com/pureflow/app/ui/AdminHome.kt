@@ -23,8 +23,8 @@ private const val DAYS = 14L
 private fun Save.day(): LocalDate = at.atZone(ZoneId.systemDefault()).toLocalDate()
 private fun localDay(isoInstant: String): LocalDate = java.time.Instant.parse(isoInstant).atZone(ZoneId.systemDefault()).toLocalDate()
 
-/** Saves people made, without the phones' own daily reports. */
-private fun Health.work(): List<Save> = saves.filter { it.what != CheckIn.SUMMARY }
+/** Saves people made, without phone reports and messages. */
+private fun Health.work(): List<Save> = saves.filter { it.isWork }
 private fun seconds(ms: Long) = String.format(Locale.ENGLISH, "%.1f seconds", ms / 1000.0)
 private fun Db.recentCrashes(): List<Pair<Device, Crash>> {
     val since = LocalDate.now().minusDays(6)
@@ -167,7 +167,7 @@ fun ResetScreen(s: Session, back: () -> Unit) {
             Panel {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Item(
-                        if (test) "Test mode is on" else "The shop is live", if (test) "Everyone sees a test notice on their home page." else "Reset is switched off to protect the real data.",
+                        if (test) "Test mode is on" else "The shop is live", if (test) "Only you can see this. The others notice no difference." else "Reset is switched off to protect the real data.",
                         Modifier.weight(1f), leading = { if (test) IconTile(R.drawable.ic_science, Tone.WARN) else IconTile(R.drawable.ic_rocket_launch, Tone.GOOD) },
                     )
                     Switch(test, { s.save(SetTestMode(newId(), s.user.username, nowIso(), it)) {} }, enabled = !s.busy)
@@ -178,7 +178,7 @@ fun ResetScreen(s: Session, back: () -> Unit) {
                 Hint("This clears everything entered during the test:")
                 for ((label, n) in listOf(
                     "Customers" to db.customers.size, "Service requests" to db.requests.size, "Invoices" to db.invoices.size,
-                    "Sale inquiries" to db.inquiries.size, "Stock movements" to db.movements.size,
+                    "Sale inquiries" to db.inquiries.size, "Stock movements" to db.movements.size, "Messages" to db.chats.values.sumOf { it.messages.size },
                 )) Row { Text(label, Modifier.weight(1f)); Text("$n", fontWeight = FontWeight.SemiBold) }
                 HorizontalDivider()
                 Row(verticalAlignment = Alignment.CenterVertically) {

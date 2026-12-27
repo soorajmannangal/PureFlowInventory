@@ -452,6 +452,38 @@ data class SetIdKey(override val id: String, override val by: String, override v
     }
 }
 
+/** The text stays out of the summary, which ends up in the history that others can see. */
+@Serializable @SerialName("send-message")
+data class SendMessage(override val id: String, override val by: String, override val at: String, val to: String, val text: String) : Op() {
+    override val summary get() = SUMMARY
+    override fun run(db: Db, user: User): Map<String, String> {
+        val day = ChatDay(chatPeople(by, to), Instant.parse(at).toString().take(10)).let { db.chats[it.id] ?: it }
+        if (day.messages.any { it.id == id }) return emptyMap()
+        val other = db.users[to] ?: throw RuleException("User not found")
+        rule(db.canMessage(user, other)) { "You cannot write to this person" }
+        val body = text.trim()
+        rule(body.isNotEmpty()) { "Write a message first" }
+        rule(body.length <= MAX_MESSAGE) { "This message is too long" }
+        return mapOf(Folders.chats.write(day.copy(messages = day.messages + ChatMessage(id, by, body, at))))
+    }
+
+    companion object { const val SUMMARY = "Send message" }
+}
+
+@Serializable @SerialName("read-messages")
+data class ReadMessages(override val id: String, override val by: String, override val at: String, val from: String, val messages: List<String>) : Op() {
+    override val summary get() = SUMMARY
+    override fun run(db: Db, user: User): Map<String, String> {
+        val people = chatPeople(by, from)
+        fun isNew(m: ChatMessage) = m.from == from && m.readAt == null && m.id in messages
+        return db.chats.values.filter { it.people == people && it.messages.any(::isNew) }.associate { day ->
+            Folders.chats.write(day.copy(messages = day.messages.map { if (isNew(it)) it.copy(readAt = at) else it }))
+        }
+    }
+
+    companion object { const val SUMMARY = "Read messages" }
+}
+
 /** A phone reporting its version, speed and crashes, for the engineering admin's home page. */
 @Serializable @SerialName("check-in")
 data class CheckIn(override val id: String, override val by: String, override val at: String, val device: Device) : Op() {
@@ -492,7 +524,7 @@ data class ResetData(
         rule(saved.none { Instant.parse(it) > Instant.parse(at) }) { "Someone has just saved something new. Check it, then reset again" }
         val linked = db.users.values.mapNotNull { it.technicianId }.toSet()
         val folders = buildList<Folder<*>> {
-            addAll(listOf(Folders.customers, Folders.requests, Folders.inquiries, Folders.invoices, Folders.movements))
+            addAll(listOf(Folders.customers, Folders.requests, Folders.inquiries, Folders.invoices, Folders.movements, Folders.chats))
             if (lists) addAll(listOf(Folders.parts, Folders.brands, Folders.models, Folders.technicians))
         }.map { it.dir + "/" }
         val kept = linked.map(Folders.technicians::path).toSet()

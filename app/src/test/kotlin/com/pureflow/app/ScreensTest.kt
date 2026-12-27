@@ -97,7 +97,7 @@ class ScreensTest {
             MainScreen(
                 Session(SyncState(db, true, pending, emptyList(), offline = offline), db.users.getValue(username()), false, "o/data",
                     { op, done -> try { apply(op); lastError = null; done() } catch (e: RuleException) { lastError = e.message } },
-                    {}, {}, {}, { _, _, _ -> }, "2.0.0", update, { updateTaps++ }, {}, { shareTaps++ }, { u, key, _ -> "PF1.${u.username}.$key" }, idSecret, {}, {}, health, {}),
+                    {}, {}, {}, { _, _, _ -> }, "2.0.0", update, { updateTaps++ }, {}, { shareTaps++ }, { u, key, _ -> "PF1.${u.username}.$key" }, idSecret, {}, {}, health, {}, { op -> apply(op) }, {}),
                 remember { SnackbarHostState() }, start,
             )
         } }
@@ -347,6 +347,27 @@ class ScreensTest {
         tap("Finish and create invoice"); rule.onNodeWithText("Your open jobs").assertExists()
         tap("New request"); rule.onNodeWithText("Your open jobs").assertExists()
         rule.onNodeWithText("Asha Nair").performScrollTo().performClick(); rule.waitForIdle(); rule.onNodeWithText("Water leaking from the tap").assertExists()
+    }
+
+    @Test fun `messages with read ticks`() {
+        var viewer by mutableStateOf("sooraj")
+        show({ viewer }); rule.onNodeWithContentDescription("Messages").performClick(); rule.waitForIdle(); rule.onNodeWithText("Dev Admin").assertDoesNotExist()
+        tap("Kiran"); rule.onNode(hasSetTextAction()).performTextInput("Please visit Asha Nair at 4 pm"); rule.onNodeWithContentDescription("Send").performClick(); rule.waitForIdle()
+        rule.onNodeWithContentDescription("Sent").assertExists(); shot("chat-sent")
+        rule.onNodeWithContentDescription("Back").performClick(); rule.waitForIdle(); rule.onNodeWithContentDescription("Back").performClick(); rule.waitForIdle()
+        viewer = "kiran"; rule.waitForIdle(); shot("home-new-message")
+        assertEquals(1, db.unreadMessages("kiran").size)
+        rule.onNodeWithText("Please visit Asha Nair at 4 pm").performClick(); rule.waitForIdle()
+        assertEquals(0, db.unreadMessages("kiran").size)
+        rule.onNode(hasSetTextAction()).performTextInput("On my way"); rule.onNodeWithContentDescription("Send").performClick(); rule.waitForIdle()
+        viewer = "sooraj"; rule.waitForIdle()
+        rule.onNodeWithContentDescription("Back").performClick(); rule.waitForIdle(); rule.onNodeWithContentDescription("Messages").performClick(); rule.waitForIdle(); shot("messages")
+        tap("Kiran"); rule.onNodeWithContentDescription("Read").assertExists(); shot("chat-read")
+    }
+
+    @Test fun `viewing a home page never shows that person's messages`() {
+        apply(SendMessage("m", "meera", at, "kiran", "Private words"))
+        show("sooraj", "view-home/kiran"); rule.onNodeWithText("Your open jobs").assertExists(); rule.onNodeWithText("Private words").assertDoesNotExist()
     }
 
     @Test fun `a technician cannot open the team pages`() { show("kiran", "view-home/meera"); rule.onNodeWithText("Only owners can see how the team is doing.").assertExists() }

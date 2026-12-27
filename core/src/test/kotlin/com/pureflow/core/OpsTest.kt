@@ -203,6 +203,26 @@ class OpsTest {
         assertTrue(db.team(db.users.getValue("owner")).none { it.role == Role.OWNER })
     }
 
+    @Test fun `messages stay between two people and show when they are read`() {
+        val m = SendMessage("m1", "owner", AT, "kiran", " Please call Asha "); run(m); assertEquals(emptyMap(), m.apply(db))
+        assertFalse("Asha" in m.summary)
+        run(SendMessage("m2", "kiran", "2026-12-28T01:00:00Z", "owner", "Done"))
+        assertEquals(listOf("Please call Asha", "Done"), db.messages("kiran", "owner").map { it.text }); assertEquals(2, db.chats.size)
+        assertEquals(listOf("m1"), db.unreadMessages("kiran").map { it.id }); assertEquals(emptyList(), db.conversations("office"))
+        assertEquals(emptyMap(), ReadMessages(id(), "office", AT, "owner", listOf("m1")).apply(db), "others cannot mark it")
+        assertEquals(emptyMap(), ReadMessages(id(), "owner", AT, "kiran", listOf("m1")).apply(db), "nor can the sender")
+        run(ReadMessages(id(), "kiran", AT, "owner", listOf("m1", "gone")))
+        assertEquals(AT, db.messages("owner", "kiran").first().readAt); assertEquals(0, db.unreadMessages("kiran").size); assertEquals(1, db.conversations("owner").single().unread)
+        assertContains(refused(SendMessage(id(), "kiran", AT, "owner", "  ")), "Write"); assertContains(refused(SendMessage(id(), "kiran", AT, "kiran", "me")), "cannot")
+    }
+
+    @Test fun `the hidden admin can be answered but not written to first`() {
+        assertContains(refused(SendMessage(id(), "owner", AT, "admin", "Hello")), "cannot")
+        run(SendMessage(id(), "admin", AT, "owner", "Please update")); run(SendMessage(id(), "owner", AT, "admin", "Done"))
+        assertEquals(2, db.messages("owner", "admin").size)
+        run(SetTestMode(id(), "admin", AT, true)); run(ResetData(id(), "admin", AT, false)); assertTrue(db.chats.isEmpty())
+    }
+
     @Test fun `a phone reports only for its own user`() {
         fun d(u: String) = Device("d1", u, "2.4.0", 6, "Pixel", "16", AT)
         run(CheckIn(id(), "kiran", AT, d("kiran"))); assertEquals("kiran", db.devices.getValue("d1").username)

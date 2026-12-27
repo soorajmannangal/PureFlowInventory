@@ -50,6 +50,7 @@ fun HomePage(s: Session, go: (String) -> Unit, figures: List<Pair<String, String
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             UpdateCard(s)
             SyncBanner(s)
+            NewMessages(s, go)
             content()
         }
     }
@@ -179,6 +180,7 @@ private fun Hero(s: Session, figures: List<Pair<String, String>>, go: (String) -
             Text(s.user.name, color = OnHeader, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold)
             Text(LocalDate.now().format(longDay), color = OnHeaderSoft, style = MaterialTheme.typography.bodyMedium)
         }
+        MessagesButton(s, go)
         Box(Modifier.clip(CircleShape).clickable(onClickLabel = "Open your profile") { go("profile/${s.user.username}") }) {
             Avatar(s.user.name, 52.dp, s.db.profile(s.user.username).photo)
         }

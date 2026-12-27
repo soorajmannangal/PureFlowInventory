@@ -37,7 +37,10 @@ interface Remote {
 }
 
 /** One save, as GitHub's history recorded it. */
-data class Save(val at: Instant, val by: String, val what: String)
+data class Save(val at: Instant, val by: String, val what: String) {
+    /** False for phone reports and messages, which say nothing about the shop's work. */
+    val isWork: Boolean get() = what !in setOf(CheckIn.SUMMARY, SendMessage.SUMMARY, ReadMessages.SUMMARY)
+}
 
 /** [left] of [limit] requests remain this hour, shared by every phone. */
 data class Usage(val left: Int, val limit: Int, val sizeKb: Int)
