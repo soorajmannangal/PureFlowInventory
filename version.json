@@ -1,7 +1,7 @@
 {
-  "versionCode": 9,
-  "versionName": "2.6.0",
-  "file": "pureflow-2.6.0.apk",
-  "sha256": "4e2b212a2e84cb28431eeef6dea0562fc5755800c5e02a2a141da70e96ce7ba9",
-  "notes": "Owners can delete staff and other owners"
+  "versionCode": 10,
+  "versionName": "2.7.0",
+  "file": "pureflow-2.7.0.apk",
+  "sha256": "70b19c24f8649e04a83ed7c52480e58c345d2cd75b7d424b2d29d777c98e6d2b",
+  "notes": "Gets phones ready for the new data storage"
 }
