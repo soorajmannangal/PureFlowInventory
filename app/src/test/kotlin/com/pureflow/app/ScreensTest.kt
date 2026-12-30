@@ -436,9 +436,9 @@ class ScreensTest {
         show("dev"); shot("home-admin")
         rule.onNodeWithText("Sales today").assertDoesNotExist(); rule.onNodeWithText("₹", substring = true).assertDoesNotExist(); rule.onNodeWithText("App health").assertExists()
         rule.onNodeWithText("2 things need a look").assertExists() // the crash, and the phone on an old version
-        rule.onNodeWithText("Who uses PureFlow").performScrollTo(); shot("home-admin-lower")
+        rule.onNodeWithText("Who uses PureFlow").assertDoesNotExist(); tap("People"); rule.onNodeWithText("Who uses PureFlow").assertExists(); shot("home-admin-lower")
         tap("Users"); rule.onNodeWithText("Dev Admin (you)").performScrollTo().assertExists(); shot("users-admin")
-        tap("Activity"); shot("activity"); tap("Home"); tap("Phones"); shot("phones"); rule.onNodeWithText("1 crash").assertExists()
+        tap("Activity"); shot("activity"); tap("Home"); rule.onAllNodesWithText("Phones").onFirst().performClick(); rule.waitForIdle(); shot("phones"); rule.onNodeWithText("1 crash").assertExists()
     }
 
     /** A shop in use: five people, four phones and two weeks of saves. */
@@ -458,23 +458,53 @@ class ScreensTest {
         health = Health(saves, Usage(4_800, 5_000, 2_048), Release(6, "2.4.0", "x.apk", ""))
     }
 
-    @Test @org.robolectric.annotation.Config(qualifiers = "w400dp-h3450dp-xhdpi") fun `the admin's front page shows everything on one page`() {
-        busyShop(); show("dev"); shot("admin-front")
-        for (part in listOf("1 thing needs a look", "App health", "3 of 4", "Who uses PureFlow", "Saves per day", "Latest", "What PureFlow holds", "About you", "9847000123", "Your tools")) rule.onNodeWithText(part).assertExists()
-        rule.onNodeWithText("₹", substring = true).assertDoesNotExist()
-        val d = today.minusDays(1); val n = health!!.saves.count { it.at.atZone(java.time.ZoneId.systemDefault()).toLocalDate() == d }
+    private val scrolls get() = rule.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsProperties.VerticalScrollAxisRange)).onFirst().fetchSemanticsNode().config[SemanticsProperties.VerticalScrollAxisRange].maxValue()
+
+    @Test fun `the admin's front page fits its tabs on one screen`() {
+        busyShop(); show("dev")
+        for ((tab, parts) in listOf(
+            "Health" to listOf("App health", "3 of 4", "Healthy"), "People" to listOf("Who uses PureFlow", "3 of 4 up to date"),
+            "Usage" to listOf("Saves per day", "Latest"), "Tools" to listOf("Your tools", "What PureFlow holds", "About you"),
+        )) {
+            tap(tab); shot("front-${tab.lowercase()}"); for (part in parts) rule.onNodeWithText(part).assertExists()
+            rule.onNodeWithText("1 thing needs a look").assertExists(); rule.onNodeWithText("₹", substring = true).assertDoesNotExist()
+            assertEquals(0f, scrolls, "$tab needs scrolling")
+        }
+        tap("Usage"); val d = today.minusDays(1); val n = health!!.saves.count { it.at.atZone(java.time.ZoneId.systemDefault()).toLocalDate() == d }
         rule.onNodeWithContentDescription("${d.format(java.time.format.DateTimeFormatter.ofPattern("d MMM", java.util.Locale.ENGLISH))}: ${if (n == 1) "1 save" else "$n saves"}").performClick(); rule.onNodeWithText("Yesterday, by", substring = true).assertExists()
-        tap("Data storage"); rule.onNodeWithText("App health").assertDoesNotExist()
+        tap("1 thing needs a look"); rule.onNodeWithText("App health").assertExists()
+        tap("Tools"); tap("Share the app"); assertEquals(1, shareTaps); tap("Data storage"); rule.onNodeWithText("Your tools").assertDoesNotExist()
     }
 
-    @Test @org.robolectric.annotation.Config(qualifiers = "w400dp-h3450dp-night-xhdpi") fun `the admin's front page in the dark`() { busyShop(); show("dev"); shot("admin-front-dark") }
+    @Test fun `every section of the admin's front page folds, and stays that way`() {
+        busyShop(); var visit by mutableStateOf(0)
+        rule.setContent { PureFlowTheme { key(visit) { MainScreen(session("dev"), remember { SnackbarHostState() }) } } }
+        fun folds(title: String, inside: String, open: Boolean) {
+            fun check(shown: Boolean) = rule.onAllNodesWithText(inside).assertCountEquals(if (shown) 1 else 0)
+            fun fold() { rule.onAllNodes(hasText(title) and SemanticsMatcher.keyIsDefined(SemanticsProperties.StateDescription)).onFirst().performScrollTo().performClick(); rule.waitForIdle() }
+            check(open); fold(); check(!open); fold(); check(open)
+        }
+        folds("App health", "Healthy", true); tap("People"); folds("Who uses PureFlow", "Arjun", true); folds("Phones", "Vivo V2348", false)
+        tap("Usage"); folds("Saves per day", "Afternoon", true); folds("Latest", "See all", false)
+        tap("Tools"); folds("Your tools", "Data volume", true); folds("What PureFlow holds", "AMC contracts", false); folds("About you", "9847000123", false)
+        tap("Your tools"); tap("What PureFlow holds"); shot("front-folded"); visit = 1; rule.waitForIdle()
+        rule.onNodeWithText("Data volume").assertDoesNotExist(); rule.onNodeWithText("AMC contracts").assertExists()
+    }
 
-    @Test @org.robolectric.annotation.Config(qualifiers = "w320dp-h4600dp-xhdpi", fontScale = 1.3f) fun `the admin's front page on a small phone with large text`() { busyShop(); show("dev"); shot("admin-front-small") }
+    @Test fun `the tabs stay in reach when the admin's front page is scrolled`() {
+        busyShop(); show("dev"); tap("Tools"); tap("What PureFlow holds"); tap("About you"); rule.onNodeWithText("2 of 3 complete", substring = true).performScrollTo(); shot("front-scrolled")
+        rule.onAllNodesWithText("Dev Admin").assertCountEquals(2); tap("Usage"); rule.onNodeWithText("Saves per day").assertIsDisplayed()
+    }
+
+    @Test @org.robolectric.annotation.Config(qualifiers = "+night") fun `the admin's front page in the dark`() { busyShop(); show("dev"); shot("front-dark"); tap("Usage"); shot("front-dark-usage") }
+
+    @Test @org.robolectric.annotation.Config(qualifiers = "w320dp-h1100dp-xhdpi", fontScale = 1.3f) fun `the admin's front page on a small phone with large text`() {
+        busyShop(); show("dev"); for (tab in listOf("Health", "People", "Usage", "Tools")) { tap(tab); shot("front-small-${tab.lowercase()}") }
+    }
 
     @Test fun `the admin's front page claims nothing before GitHub has answered`() {
         health = null; show("dev"); shot("admin-front-loading")
         rule.onNodeWithText("Checking the app").assertExists(); rule.onNodeWithText("Everything is running well").assertDoesNotExist()
-        rule.onNodeWithText("Your tools").performScrollTo(); shot("admin-front-scrolled"); rule.onAllNodesWithText("Dev Admin").assertCountEquals(2)
     }
 
     @Test fun `the admin's front page when all is well, and when the phone is offline`() {
