@@ -55,9 +55,9 @@ Needs JDK 17 or newer and the Android SDK.
 
 Never commit `keystore.properties`, the keystore, GitHub keys or business data: this repository is public.
 
-## Test mode
+## Reset
 
-`data/app.json` in the data repository holds the test mode switch. While it is on, the engineering admin can clear all business records under *Test mode and reset*. Update every phone to 2.4.0 or later first: older versions do not know about a reset and could save earlier entries again.
+The app no longer offers a reset. The core still has `SetTestMode` and `ResetData`, because phones must keep refusing entries that were made before the last reset (`resetAt` in `data/app.json`).
 
 ## Messages
 

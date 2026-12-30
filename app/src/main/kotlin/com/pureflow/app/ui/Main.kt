@@ -124,7 +124,6 @@ private fun Pages(s: Session, snackbar: SnackbarHostState, start: String, openPa
             composable("phones") { PhonesScreen(s, back) }
             composable("volume") { VolumeScreen(s, back) }
             composable("storage") { StorageScreen(s, back) }
-            composable("reset") { ResetScreen(s, back) }
             composable("user/new?role={role}&technician={technician}") { entry ->
                 UserFormScreen(s, null, entry.arguments?.getString("role"), entry.arguments?.getString("technician"), back) { username ->
                     nav.navigate("setup-code/$username") { popUpTo("user/new?role={role}&technician={technician}") { inclusive = true } }

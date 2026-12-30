@@ -53,7 +53,6 @@ fun MoreScreen(s: Session, go: (String) -> Unit) {
                 Entry(R.drawable.ic_storage, "Data storage", "Where the data is kept, keys and backup") { go("storage") }.takeIf { s.can(Action.RUN_APP) },
                 Entry(R.drawable.ic_bar_chart, "Data volume", "How much is saved so far") { go("volume") }.takeIf { s.can(Action.RUN_APP) },
                 Entry(R.drawable.ic_home, "Owner's home page", "Try what an owner sees and does") { go("owner-home") }.takeIf { s.can(Action.RUN_APP) },
-                Entry(R.drawable.ic_restart_alt, "Test mode and reset", "Start again from zero") { go("reset") }.takeIf { s.can(Action.RUN_APP) },
             )
             group(
                 "Business",

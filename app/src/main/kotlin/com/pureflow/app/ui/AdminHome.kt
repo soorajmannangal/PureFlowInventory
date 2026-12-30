@@ -4,10 +4,8 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.pureflow.app.Health
 import com.pureflow.app.R
@@ -91,61 +89,6 @@ fun PhonesScreen(s: Session, back: () -> Unit) {
                     }
                 }
             }
-        }
-    }
-}
-
-@Composable
-fun ResetScreen(s: Session, back: () -> Unit) {
-    if (!s.can(Action.RUN_APP)) return NotAdmin(back)
-    var lists by remember { mutableStateOf(false) }
-    var asking by remember { mutableStateOf(false) }
-    val db = s.db
-    val test = db.settings.testMode
-    Page("Test mode and reset", back) { padding ->
-        PageColumn(padding) {
-            Panel {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Item(
-                        if (test) "Test mode is on" else "The shop is live", if (test) "Only you can see this. The others notice no difference." else "Reset is switched off to protect the real data.",
-                        Modifier.weight(1f), leading = { if (test) IconTile(R.drawable.ic_science, Tone.WARN) else IconTile(R.drawable.ic_rocket_launch, Tone.GOOD) },
-                    )
-                    Switch(test, { s.save(SetTestMode(newId(), s.user.username, nowIso(), it)) {} }, enabled = !s.busy)
-                }
-            }
-            if (!test) return@PageColumn Hint("Turn test mode on only while you are trying things out.")
-            Panel("Reset to zero") {
-                Hint("This clears everything entered during the test:")
-                for ((label, n) in listOf(
-                    "Customers" to db.customers.size, "Service requests" to db.requests.size, "Invoices" to db.invoices.size,
-                    "Sale inquiries" to db.inquiries.size, "Stock movements" to db.movements.size, "Messages" to db.chats.values.sumOf { it.messages.size },
-                )) Row { Text(label, Modifier.weight(1f)); Text("$n", fontWeight = FontWeight.SemiBold) }
-                HorizontalDivider()
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) { Text("Also clear the lists"); Hint("Parts, brands, models, and technicians without a login") }
-                    Switch(lists, { lists = it })
-                }
-                Item("Stays", "Users, passwords, profiles and work types." + if (lists) "" else " Parts stay too, with 0 in stock, ready for the real quantities.", leading = { IconTile(R.drawable.ic_verified_user, Tone.GOOD, 40.dp) })
-                val blocked = when {
-                    s.sync.offline || s.sync.accessProblem != null -> "Connect to the internet first"
-                    s.sync.pending.isNotEmpty() -> "Wait until everything has synced"
-                    else -> null
-                }
-                if (blocked != null) Hint(blocked)
-                Button({ asking = true }, Modifier.fillMaxWidth().heightIn(min = 52.dp), enabled = blocked == null && !s.busy, colors = ButtonDefaults.buttonColors(MaterialTheme.colorScheme.error, MaterialTheme.colorScheme.onError)) { Text("Reset to zero") }
-            }
-            Hint("After the reset, enter the real stock, then switch test mode off to go live.")
-        }
-    }
-    if (asking) {
-        val opId = remember { newId() }
-        var word by remember { mutableStateOf("") }
-        FormDialog("Reset everything to zero?", "Reset now", word.trim().equals("RESET", true) && !s.busy, { asking = false }, {
-            asking = false
-            s.save(ResetData(opId, s.user.username, nowIso(), lists)) {}
-        }, dismiss = "Go back") {
-            Text("All phones lose the test data the next time they sync. It cannot be undone in the app.")
-            Field("Type RESET to confirm", word, { word = it })
         }
     }
 }

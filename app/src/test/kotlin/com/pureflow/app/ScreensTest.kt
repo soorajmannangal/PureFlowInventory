@@ -520,12 +520,12 @@ class ScreensTest {
         for (u in listOf("sooraj", "meera", "kiran")) { viewer = u; rule.waitForIdle(); for (hidden in listOf("App health", "Who uses PureFlow", "Your tools")) rule.onNodeWithText(hidden).assertDoesNotExist() }
     }
 
-    @Test fun `admin resets the test data to zero`() {
-        show("dev", "reset"); rule.onNodeWithText("Reset to zero").assertDoesNotExist()
-        rule.onNode(isToggleable()).performClick(); rule.waitForIdle(); assertTrue(db.settings.testMode); shot("reset")
-        rule.onAllNodesWithText("Reset to zero").onLast().performScrollTo().performClick(); rule.waitForIdle()
-        rule.onNodeWithText("Reset now").assertIsNotEnabled(); type("Type RESET to confirm", "reset"); shot("reset-confirm"); tap("Reset now")
-        assertNull(lastError); assertEquals(0, db.stock("p1")); assertTrue(db.invoices.isEmpty() && db.customers.isEmpty()); assertEquals(2, db.parts.size); assertEquals(4, db.users.size)
+    @Test fun `nobody finds a reset in the app`() {
+        apply(SetTestMode("t", "dev", at, true))
+        var viewer by mutableStateOf("dev"); show({ viewer }, "more")
+        for (u in listOf("dev", "sooraj")) { viewer = u; rule.waitForIdle(); rule.onNodeWithText("Share the app").assertExists(); for (word in listOf("reset", "test mode")) rule.onNodeWithText(word, substring = true, ignoreCase = true).assertDoesNotExist() }
+        viewer = "dev"; tap("Home"); tap("Tools"); for (word in listOf("reset", "test mode")) rule.onNodeWithText(word, substring = true, ignoreCase = true).assertDoesNotExist()
+        rule.mainClock.advanceTimeBy(1_000); shot("front-no-reset"); tap("Reports"); rule.onNodeWithText("Your tools").assertDoesNotExist()
     }
 
     @Test fun `owner follows the team and views a technician's home page`() {
