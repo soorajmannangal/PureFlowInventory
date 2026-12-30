@@ -70,7 +70,7 @@ fun AdminHome(s: Session, go: (String) -> Unit) {
             val newest = h?.latest?.versionCode
             val old = if (newest == null) 0 else phones.count { it.versionCode < newest }
             CheckRow(R.drawable.ic_system_update, "Phones up to date", h?.latest?.let { "Newest version is ${it.versionName}" } ?: "", old == 0, if (old == 0) "All" else "$old behind") { go("phones") }
-            CheckRow(R.drawable.ic_storage, "Data files", "${s.db.files.size} files" + (h?.let { ", ${it.usage.sizeKb / 1024} MB on GitHub" } ?: ""), s.db.unreadable.isEmpty(), if (s.db.unreadable.isEmpty()) "Healthy" else "${s.db.unreadable.size} damaged")
+            CheckRow(R.drawable.ic_storage, "Data files", "${s.db.files.size} files" + (h?.let { ", ${DataVolume.size(it.usage.sizeKb * 1024L)} on GitHub" } ?: ""), s.db.unreadable.isEmpty(), if (s.db.unreadable.isEmpty()) "Healthy" else "${s.db.unreadable.size} damaged") { go("volume") }
             if (h != null) {
                 val share = h.usage.left.toFloat() / h.usage.limit
                 CheckRow(R.drawable.ic_speed, "GitHub requests left", "${"%,d".format(Locale.ENGLISH, h.usage.left)} of ${"%,d".format(Locale.ENGLISH, h.usage.limit)} this hour", share > 0.2f, if (share > 0.2f) "Plenty" else "Low")
