@@ -54,6 +54,12 @@ class FakeGitHub(private val dir: File, seed: Map<String, String>?, private val 
         fun JsonObject.s(k: String) = getValue(k).jsonPrimitive.content
         when {
             path == "/git/ref/heads/main" && run("rev-parse", "--verify", "-q", "main") != 0 -> reply(x, 409, "{}")
+            path == "/git/ref/heads/photos" -> if (run("rev-parse", "--verify", "-q", "refs/heads/photos") != 0) reply(x, 404, "{}") else reply(x, 200, """{"object":{"sha":"${git("rev-parse", "refs/heads/photos")}"}}""")
+            path == "/git/refs" -> { git("update-ref", body.s("ref"), body.s("sha")); reply(x, 201, "{}") }
+            path.startsWith("/contents/photos/") -> {
+                val place = "refs/heads/photos:" + path.removePrefix("/contents/")
+                if (run("cat-file", "-e", place) != 0) reply(x, 404, "{}") else reply(x, 200, gitBytes(null, "cat-file", "blob", place).decodeToString())
+            }
             path == "/contents/README.md" -> { start(mapOf("README.md" to Base64.getDecoder().decode(body.s("content")).decodeToString())); reply(x, 201, "{}") }
             path == "/git/blobs" -> reply(x, 201, "{}")
             path == "/git/ref/heads/main" -> {
@@ -80,16 +86,17 @@ class FakeGitHub(private val dir: File, seed: Map<String, String>?, private val 
             path.startsWith("/zipball/") -> {
                 val out = ByteArrayOutputStream()
                 ZipOutputStream(out).use { z ->
-                    for (p in git("ls-tree", "-r", "--name-only", path.substringAfterLast('/')).lines()) {
-                        z.putNextEntry(ZipEntry("o-data-abc/$p")); z.write(gitBytes(null, "cat-file", "blob", "main:$p"))
+                    val at = path.substringAfterLast('/').let { if (it == "photos") "refs/heads/photos" else it }
+                    for (p in git("ls-tree", "-r", "--name-only", at).lines()) {
+                        z.putNextEntry(ZipEntry("o-data-abc/$p")); z.write(gitBytes(null, "cat-file", "blob", "$at:$p"))
                     }
                 }
                 x.sendResponseHeaders(200, out.size().toLong()); x.responseBody.use { it.write(out.toByteArray()) }
             }
             path == "/commits" -> {
-                val rows = git("log", "--format=%an%x09%aI%x09%s", "main").lines().map { row ->
-                    val (name, date, message) = row.split("\t")
-                    buildJsonObject { put("commit", buildJsonObject { put("message", message); put("author", buildJsonObject { put("name", name); put("date", date) }) }) }
+                val rows = git("log", "--format=%an%x09%aI%x09%s%x09%H", "main").lines().map { row ->
+                    val (name, date, message, sha) = row.split("\t")
+                    buildJsonObject { put("sha", sha); put("commit", buildJsonObject { put("message", message); put("author", buildJsonObject { put("name", name); put("date", date) }) }) }
                 }
                 reply(x, 200, JsonArray(rows).toString())
             }
@@ -97,21 +104,22 @@ class FakeGitHub(private val dir: File, seed: Map<String, String>?, private val 
             path == "" -> reply(x, 200, """{"size":12,"private":${!public},"default_branch":"main","full_name":"$name"}""")
             path == "/git/trees" -> {
                 val files = body.getValue("tree").jsonArray.associate { it.jsonObject.s("path") to it.jsonObject["content"]?.jsonPrimitive?.content }
-                reply(x, 201, """{"sha":"${writeTree(body.s("base_tree"), files)}"}""")
+                reply(x, 201, """{"sha":"${writeTree(body["base_tree"]?.jsonPrimitive?.content, files)}"}""")
             }
             path == "/git/commits" -> {
-                val parent = body.getValue("parents").jsonArray.single().jsonPrimitive.content
+                val parents = body.getValue("parents").jsonArray.flatMap { listOf("-p", it.jsonPrimitive.content) }.toTypedArray()
                 val name = body.getValue("author").jsonObject.s("name")
-                reply(x, 201, """{"sha":"${git("commit-tree", body.s("tree"), "-p", parent, "-m", body.s("message"), author = name)}"}""")
+                reply(x, 201, """{"sha":"${git("commit-tree", body.s("tree"), *parents, "-m", body.s("message"), author = name)}"}""")
             }
             x.requestMethod == "PATCH" -> {
                 if (refuseRefUpdate) return reply(x, 500, "{}")
                 beforeRefUpdate?.let { beforeRefUpdate = null; it() }
                 check(body.s("force") == "false")
+                val ref = "refs/heads/" + path.substringAfterLast('/')
                 val ok = synchronized(this) {
-                    val now = git("rev-parse", "main")
+                    val now = git("rev-parse", ref)
                     val direct = run("merge-base", "--is-ancestor", now, body.s("sha")) == 0
-                    if (direct) git("update-ref", "refs/heads/main", body.s("sha"), now)
+                    if (direct) git("update-ref", ref, body.s("sha"), now)
                     direct
                 }
                 if (ok && dropReplyAfterRefUpdate) { dropReplyAfterRefUpdate = false; x.close(); return }

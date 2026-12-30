@@ -41,17 +41,22 @@ fun CustomerScreen(s: Session, id: String, go: (String) -> Unit, back: () -> Uni
     val c = s.db.customers[id]
     val requests = remember(s.db, id) { s.db.requests.values.filter { it.customerId == id }.sortedByDescending { it.requestDate } }
     val invoices = remember(s.db, id) { s.db.invoices.values.filter { it.customerId == id }.sortedByDescending { it.number } }
-    Page(c?.name ?: "Customer", back, bottom = if (c == null) null else ({ SaveButton("New request", s) { go("request/new?customer=$id") } })) { padding ->
+    var editing by remember { mutableStateOf(false) }
+    Page(c?.name ?: "Customer", back, actions = {
+        if (c != null && s.can(Action.SEE_CUSTOMERS)) IconButton({ editing = true }) { Ic(R.drawable.ic_edit, label = "Edit customer") }
+    }, bottom = if (c == null) null else ({ SaveButton("New request", s) { go("request/new?customer=$id") } })) { padding ->
         PageList(padding) {
             item { CustomerCard(c) }
             item {
                 Panel {
                     val valid = invoices.filter { it.cancelledAt == null }
                     if (!c?.email.isNullOrBlank()) Fact("Email", c!!.email)
-                    Fact("Next service", valid.maxByOrNull { it.date }?.let { day(it.nextServiceDate) } ?: "Not planned")
+                    Fact("Next service", s.db.nextServices().firstOrNull { it.invoice.customerId == id }?.let { day(it.date.toString()) } ?: "Not planned")
+                    s.db.dueFrom(id).let { if (it > 0) Fact("Still to pay", rupees(it)) }
                     if (s.can(Action.SEE_SALES)) Fact("Total billed", rupees(valid.salesPaise()))
                 }
             }
+            if (c != null) item { PurifiersPanel(s, id, go) }
             item { Heading("Requests (${requests.size})") }
             items(requests, key = { "r" + it.id }) { r ->
                 ItemCard(s.db.product(r), r.details, { IconTile(R.drawable.ic_build) }, chips = {
@@ -64,6 +69,7 @@ fun CustomerScreen(s: Session, id: String, go: (String) -> Unit, back: () -> Uni
             }
         }
     }
+    if (editing && c != null) EditCustomerDialog(s, c) { editing = false }
 }
 
 private fun Db.openJobs(technicianId: String) = requests.values.filter { it.technicianId == technicianId && it.status == RequestStatus.PLACED }
@@ -138,8 +144,8 @@ fun TechnicianScreen(s: Session, id: String, go: (String) -> Unit, back: () -> U
 private enum class Span(val label: String, val days: Long) { WEEK("7 days", 7), MONTH("30 days", 30), QUARTER("90 days", 90), YEAR("12 months", 365) }
 
 @Composable
-fun ReportsScreen(s: Session, back: () -> Unit) {
-    if (!s.can(Action.SEE_SALES)) return Page("Reports", back) { padding -> PageColumn(padding) { Hint("Only owners and accountants can see reports.") } }
+fun ReportsScreen(s: Session, go: (String) -> Unit, back: () -> Unit) {
+    if (!s.can(Action.SEE_REPORTS)) return Page("Reports", back) { padding -> PageColumn(padding) { Hint("Only owners can see reports.") } }
     var span by rememberSaveable { mutableStateOf(Span.MONTH) }
     val today = LocalDate.now()
     val from = today.minusDays(span.days - 1)
@@ -150,6 +156,10 @@ fun ReportsScreen(s: Session, back: () -> Unit) {
     val total = invoices.salesPaise()
     Page("Reports", back, "${day(from.toString())} to ${day(today.toString())}") { padding ->
         PageColumn(padding) {
+            Panel("Reports to share") {
+                for (k in ReportKind.entries) Item(k.title, k.about, leading = { IconTile(R.drawable.ic_bar_chart, size = 40.dp) }, end = { Chevron() }) { go("report/$k") }
+            }
+            Heading("At a glance")
             Choices(Span.entries, span, { it.label }) { span = it }
             Panel("Sales") {
                 Text(rupees(total), style = MaterialTheme.typography.displaySmall)
@@ -159,6 +169,15 @@ fun ReportsScreen(s: Session, back: () -> Unit) {
                 Fact("Invoices", "${invoices.size}")
                 Fact("Average", if (invoices.isEmpty()) "" else rupees(total / invoices.size))
                 Fact("New requests", "${s.db.requests.values.count { LocalDate.parse(it.requestDate) in from..today }}")
+            }
+            Panel("Profit") {
+                val p = remember(invoices) { s.db.profit(invoices) }
+                Figures("Sales" to rupees(p.salesPaise), "Parts cost" to rupees(p.costPaise), "Profit" to rupees(p.profitPaise))
+                Hint("Sales less what the used parts cost. Salaries and other expenses are not counted." + if (p.unknown > 0) " ${p.unknown} parts had no purchase price, so the real profit is lower." else "")
+            }
+            Panel("Payments") {
+                val received = remember(s.db, from) { s.db.received(from, today).sumOf { it.amountPaise } }
+                Figures("Received" to rupees(received), "Still to collect" to rupees(remember(s.db) { s.db.unpaid().sumOf(s.db::duePaise) }))
             }
             Panel("Sales by technician") {
                 if (work.isEmpty()) Hint("No invoices in this period.")

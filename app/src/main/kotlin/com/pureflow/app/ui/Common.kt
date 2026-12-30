@@ -67,6 +67,7 @@ class Session(
     /** True while an owner looks at someone else's home page. */
     val viewing: Boolean = false,
     val storage: StorageDesk = StorageDesk(),
+    val phone: PhoneDesk = PhoneDesk(),
 ) {
     val db get() = sync.db
     fun can(action: Action) = user.can(action)
@@ -74,9 +75,21 @@ class Session(
     /** The same data through another person's eyes, with nothing that could be saved or installed. */
     fun viewedAs(other: User) = Session(
         sync.copy(rejected = emptyList(), pending = emptyList()), other, busy, { _, _ -> }, {}, refresh, {}, { _, _, _ -> }, version, null, {}, {}, {},
-        { _, _ -> null }, health, loadHealth, {}, {}, viewing = true,
+        { _, _ -> null }, health, loadHealth, {}, {}, viewing = true, phone = PhoneDesk(photo = phone.photo),
     )
 }
+
+/** What belongs to this phone only: its language, its lock and the photos it takes. */
+class PhoneDesk(
+    /** Null until someone chose a language here. */
+    val lang: Lang? = null,
+    val setLang: (Lang) -> Unit = {},
+    /** Null when the phone has no fingerprint, face or screen lock to ask for. */
+    val locked: Boolean? = null,
+    val setLock: (Boolean) -> Unit = {},
+    val photo: suspend (String) -> String? = { null },
+    val addPhoto: (AddJobPhoto, String) -> Unit = { _, _ -> },
+)
 
 private val Light = lightColorScheme(
     primary = Color(0xFF00658A), onPrimary = Color.White, primaryContainer = Color(0xFFCBE9F8), onPrimaryContainer = Color(0xFF00344A),
@@ -163,7 +176,7 @@ fun ContactRow(phone: String, address: String = "") {
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         if (digits.isNotEmpty()) {
             button(R.drawable.ic_call, "Call") { context.dial(phone) }
-            button(R.drawable.ic_chat, "WhatsApp") { context.openLink("https://wa.me/" + if (digits.length == 10) "91$digits" else digits) }
+            button(R.drawable.ic_chat, "WhatsApp") { context.whatsApp(phone) }
         }
         if (address.isNotBlank()) button(R.drawable.ic_place, "Map") { context.openLink("geo:0,0?q=" + Uri.encode(address)) }
     }
@@ -331,12 +344,13 @@ fun FormDialog(
     title: String, confirm: String, enabled: Boolean, onClose: () -> Unit, onConfirm: () -> Unit,
     dismiss: String? = "Cancel", content: @Composable ColumnScope.() -> Unit,
 ) {
+    val inline = LocalInlineDialogs.current
     val body: @Composable () -> Unit = {
-        Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp), content = content)
+        Column(if (inline) Modifier else Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp), content = content)
     }
     val yes: @Composable () -> Unit = { TextButton(onConfirm, enabled = enabled) { Text(confirm) } }
     val no: @Composable () -> Unit = { if (dismiss != null) TextButton(onClose) { Text(dismiss) } }
-    if (!LocalInlineDialogs.current) return AlertDialog(onClose, title = { Text(title) }, text = body, confirmButton = yes, dismissButton = no)
+    if (!inline) return AlertDialog(onClose, title = { Text(title) }, text = body, confirmButton = yes, dismissButton = no)
     Surface(Modifier.zIndex(1f).fillMaxSize()) {
         Column(Modifier.padding(24.dp)) { Heading(title); body(); Row { no(); yes() } }
     }

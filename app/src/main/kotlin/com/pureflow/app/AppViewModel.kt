@@ -1,13 +1,23 @@
 package com.pureflow.app
 
 import android.app.Application
+import android.net.Uri
+import android.os.SystemClock
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.core.content.pm.PackageInfoCompat
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.pureflow.app.ui.BackupState
+import com.pureflow.app.ui.Lang
 import com.pureflow.app.ui.OldPlace
+import com.pureflow.core.AddJobPhoto
+import com.pureflow.core.Backups
+import com.pureflow.core.ConflictException
+import com.pureflow.core.Version
+import java.time.LocalDateTime
+import java.time.format.DateTimeFormatter
 import com.pureflow.core.AccessException
 import com.pureflow.core.Action
 import com.pureflow.core.RemoveLockedCards
@@ -48,6 +58,8 @@ class Health(val saves: List<Save>, val usage: Usage, val latest: Release)
 
 /** [percent] is null until the user taps Update. */
 data class UpdateState(val release: Release, val percent: Int? = null)
+
+private const val LOCK_AFTER = 60_000L
 
 class AppViewModel(application: Application) : AndroidViewModel(application) {
     private val app = application as PureFlowApp
@@ -278,6 +290,98 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun save(op: Op, onDone: () -> Unit) = work { submit(op, onDone) }
+
+    fun addPhoto(op: AddJobPhoto, picture: String) = work {
+        val e = engine ?: return@work
+        try {
+            if (e.addPhoto(op, picture) == SaveResult.WAITING) app.syncWhenOnline()
+            say("Photo added")
+        } catch (refused: RuleException) {
+            say(refused.message!!)
+        } catch (full: IOException) {
+            say("Could not save the photo. Check the free space on the phone")
+        }
+    }
+
+    suspend fun photo(id: String): String? = engine?.photo(id)
+
+    var language by mutableStateOf(app.setupStore.language?.let { saved -> Lang.entries.firstOrNull { it.name == saved } }); private set
+    fun chooseLanguage(lang: Lang) { app.setupStore.language = lang.name; language = lang }
+
+    /** Whether this phone asks for a fingerprint, and whether it is asking right now. */
+    var lockOn by mutableStateOf(app.setupStore.locked); private set
+    var locked by mutableStateOf(app.setupStore.locked); private set
+    private var leftAt = 0L
+
+    fun turnLock(on: Boolean) { app.setupStore.locked = on; lockOn = on; say(if (on) "Fingerprint lock is on" else "Fingerprint lock is off") }
+    fun unlock() { locked = false }
+    fun left() { if (!locked) leftAt = SystemClock.elapsedRealtime() }
+    /** A short trip to the camera, a call or WhatsApp does not lock the app. */
+    fun cameBack() { if (lockOn && leftAt > 0 && SystemClock.elapsedRealtime() - leftAt > LOCK_AFTER) locked = true }
+
+    /** The way in when the fingerprint does not work: the password is asked instead. */
+    fun usePassword() { locked = false; signOut() }
+
+    // Above [backup], which reads it as soon as it is made.
+    private var backupNights: List<Version> = emptyList()
+    var backup by mutableStateOf(readBackup()); private set
+    private fun readBackup(working: String? = null, problem: String? = null) = BackupState(
+        app.setupStore.backup?.repo, app.setupStore.backupAt, problem ?: app.setupStore.backupProblem, working, Backup.kept(app).map { it.nameWithoutExtension }, backupNights,
+    )
+
+    private fun backupWork(doing: String, done: String?, block: suspend () -> Unit) {
+        if (backup.working != null) return
+        backup = readBackup(doing)
+        viewModelScope.launch {
+            var problem: String? = null
+            try {
+                withContext(Dispatchers.IO) { block() }
+                if (done != null) say(done)
+            } catch (e: IOException) {
+                problem = e.message?.takeIf { it == "Not a PureFlow backup" } ?: "The connection broke off. Try again"
+            } catch (e: AccessException) {
+                problem = e.message
+            } catch (e: RuleException) {
+                problem = e.message
+            } catch (e: ConflictException) {
+                problem = "Someone else saved at the same moment. Try again"
+            } finally {
+                backup = readBackup(problem = problem)
+            }
+        }
+    }
+
+    fun loadBackups() {
+        val place = app.setupStore.backup ?: return
+        backupWork("Looking for backups", null) { backupNights = GitHubRemote(place.repo, place.branch, place.token).versions() }
+    }
+
+    fun backUpNow() = backupWork("Backing up", "Backup made") { app.backUp() }
+
+    fun setBackupPlace(repo: String, key: String) = backupWork("Checking the repository and key", "Backup made. It repeats every night") {
+        val target = GitHubRemote.connect(repo, key)
+        if (target.repo.equals(app.setupStore.load()?.repo, ignoreCase = true)) throw RuleException("The backup must go to another repository than the data")
+        val before = app.setupStore.backup
+        app.setupStore.backup = target.address
+        try { app.backUp() } catch (e: AccessException) { app.setupStore.backup = before; app.setupStore.backupProblem = null; throw e }
+        backupNights = target.versions()
+    }
+
+    fun forgetBackupPlace() { app.setupStore.backup = null; app.setupStore.backupProblem = null; backupNights = emptyList(); backup = readBackup() }
+
+    fun restoreKept(name: String) = restore { Backup.kept(app).first { it.nameWithoutExtension == name }.inputStream().use(Backup::read) }
+    fun restoreNight(night: Version) = restore { app.setupStore.backup!!.let { GitHubRemote(it.repo, it.branch, it.token).filesAt(night) } }
+    fun restoreFile(uri: Uri) = restore { (app.contentResolver.openInputStream(uri) ?: throw IOException()).use(Backup::read) }
+
+    private fun restore(files: suspend () -> Map<String, String>) = backupWork("Restoring", "The backup is restored. The other phones follow by themselves") {
+        val e = engine ?: return@backupWork
+        val old = files()
+        if (!Backups.looksRight(old)) throw IOException("Not a PureFlow backup")
+        if (!e.sync()) throw IOException()
+        // A way back, should the wrong backup have been chosen.
+        Backup.keep(app, Backups.of(e.state.value.db.files), "${LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyy-MM-dd HHmm"))} before restoring")
+        e.restore(old, username!!)
+    }
 
     /** For messages: the page shows by itself whether one is waiting, sent or read. */
     fun saveQuietly(op: Op) {

@@ -17,8 +17,20 @@ import com.pureflow.core.GitHubRemote
 import com.pureflow.core.Move
 import com.pureflow.core.SetupCode
 import com.pureflow.core.SyncEngine
+import com.pureflow.core.AccessException
+import com.pureflow.core.Action
+import com.pureflow.core.Backups
+import com.pureflow.core.ConflictException
+import com.pureflow.core.RuleException
+import com.pureflow.core.can
+import com.pureflow.core.nowIso
 import java.io.File
+import java.io.IOException
+import java.time.Duration
+import java.time.LocalDateTime
 import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 class PureFlowApp : Application() {
     val setupStore by lazy { SetupStore(this) }
@@ -41,7 +53,7 @@ class PureFlowApp : Application() {
         val github = GitHubRemote(code.repo, code.branch, code.token)
         remote = github
         checkInBackground()
-        SyncEngine(github, dataFile, follow = ::follow).also { engine = it }
+        SyncEngine(github, dataFile, follow = ::follow, outbox = File(filesDir, "photos"), photoCache = File(cacheDir, "photos")).also { engine = it }
     }
 
     /** The data went to another repository or got a new key; this phone goes along by itself. */
@@ -58,7 +70,7 @@ class PureFlowApp : Application() {
         val current = setupStore.load()
         // A replacement code for the same person keeps saves that have not been sent yet.
         val samePerson = current != null && current.username == code.username
-        if (!samePerson) dataFile.delete() else if (!current.repo.equals(code.repo, ignoreCase = true)) SyncEngine.changePlace(dataFile)
+        if (!samePerson) { dataFile.delete(); File(filesDir, "photos").deleteRecursively(); setupStore.backup = null } else if (!current.repo.equals(code.repo, ignoreCase = true)) SyncEngine.changePlace(dataFile)
         setupStore.save(code)
         engine = null
         return engine()!!
@@ -70,6 +82,32 @@ class PureFlowApp : Application() {
             .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
             .build()
         WorkManager.getInstance(this).enqueueUniquePeriodicWork("messages", ExistingPeriodicWorkPolicy.KEEP, work)
+        val now = LocalDateTime.now()
+        val night = now.toLocalDate().atTime(1, 30).let { if (it > now) it else it.plusDays(1) }
+        val backup = PeriodicWorkRequestBuilder<BackupWorker>(1, TimeUnit.DAYS).setInitialDelay(Duration.between(now, night).toMinutes(), TimeUnit.MINUTES)
+            .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
+            .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 30, TimeUnit.MINUTES).build()
+        WorkManager.getInstance(this).enqueueUniquePeriodicWork("backup", ExistingPeriodicWorkPolicy.KEEP, backup)
+    }
+
+    /** Backs up now: always on this phone, and in the backup repository if there is one. Throws [IOException] or [AccessException]. */
+    suspend fun backUp() {
+        val e = engine() ?: return
+        if (!e.sync()) throw e.state.value.accessProblem?.let(::AccessException) ?: IOException("No connection")
+        val db = e.state.value.db
+        val me = db.users[setupStore.load()?.username]?.takeIf { it.can(Action.RUN_APP) } ?: return
+        try {
+            withContext(Dispatchers.IO) { Backup.keep(this@PureFlowApp, Backups.of(db.files)) }
+            setupStore.backup?.let { e.backUpTo(GitHubRemote(it.repo, it.branch, it.token), me.username) }
+            setupStore.backupAt = nowIso()
+            setupStore.backupProblem = null
+        } catch (e: IOException) {
+            setupStore.backupProblem = "The connection broke off"; throw e
+        } catch (e: AccessException) {
+            setupStore.backupProblem = "The key for the backup repository no longer works"; throw e
+        } catch (e: RuleException) {
+            setupStore.backupProblem = e.message; throw AccessException(e.message!!)
+        }
     }
 
     fun syncWhenOnline() {
@@ -89,7 +127,24 @@ class SyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
         val done = engine.sync()
         val db = engine.state.value.db
         val me = db.users[app.setupStore.load()?.username]
-        if (me != null && me.active && app.setupStore.signedIn && !app.visible) app.notifier.announce(db, me)
+        if (me != null && me.active && app.setupStore.signedIn && !app.visible) { app.notifier.announce(db, me); app.notifier.announceClosing(db, me) }
         return if (done || engine.state.value.accessProblem != null) Result.success() else Result.retry()
+    }
+}
+
+/** The nightly backup. It does nothing on phones of owners and staff. */
+class BackupWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
+    override suspend fun doWork(): Result {
+        val app = applicationContext as PureFlowApp
+        if (!app.setupStore.signedIn) return Result.success()
+        return try {
+            app.backUp(); Result.success()
+        } catch (e: IOException) {
+            Result.retry()
+        } catch (e: ConflictException) {
+            Result.retry()
+        } catch (e: AccessException) {
+            Result.success() // Only the engineering admin can put this right; the Data storage page says so.
+        }
     }
 }

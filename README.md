@@ -29,6 +29,24 @@ The engineering admin does both under *More, Data storage*; owners and staff nev
 
 The same file replaces the key of the current repository on all phones, for example when it expires or a phone is lost. Delete the old key on GitHub only when the page says all phones have changed over. Phones older than 2.7 cannot follow and keep saving in the old place until its key is deleted.
 
+## Records added in 2.8
+
+Payments, handed-over cash, purifiers, AMC contracts, visits, follow-ups, part prices and suppliers each have their own folder in `data/`. Phones older than 2.8 ignore those folders and drop fields they do not know when they rewrite a file, so new facts go into new files, and existing enums get no new values. An older phone can still make invoices, but they carry no payment or purifier.
+
+Job photos are on a separate branch, `photos`, of the data repository. Phones fetch one only when someone opens it. The job record (`data/jobs`) lists which photos exist.
+
+The 11 owner reports are built in `core/.../OwnerReports.kt` and shared as PDF or Excel (`Xlsx.kt`). Only owners and the engineering admin can open them.
+
+Texts on the technicians' pages are translated by `app/.../ui/Malayalam.kt`. A text that is missing there is shown in English.
+
+## Backup and restore
+
+The engineering admin's phone makes a copy every night and keeps the last ten. Under *More, Data storage* they can add a second private repository for the copies, best in another GitHub account, because a copy on the phone is lost with the phone. A restore puts business records back for everyone. It never brings back `data/move.json`, phone keys, app settings, deleted users or old passwords, and invoice numbers keep counting from the highest one used.
+
+## Fingerprint lock
+
+Each person can turn it on under *More*. It uses the phone's own fingerprint, face or screen lock, on that phone only.
+
 ## Building
 
 Needs JDK 17 or newer and the Android SDK.

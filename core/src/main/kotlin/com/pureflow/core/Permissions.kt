@@ -1,8 +1,8 @@
 package com.pureflow.core
 
-enum class Action { REJECT_REQUEST, ASSIGN_REQUEST, SEE_ALL_REQUESTS, INVOICE_ANYONE, CANCEL_INVOICE, CHANGE_STOCK, EDIT_LISTS, SEE_SALES, SEE_CUSTOMERS, MANAGE_INQUIRIES, MANAGE_USERS, RUN_APP }
+enum class Action { REJECT_REQUEST, ASSIGN_REQUEST, SEE_ALL_REQUESTS, INVOICE_ANYONE, CANCEL_INVOICE, CHANGE_STOCK, EDIT_LISTS, SEE_SALES, SEE_CUSTOMERS, MANAGE_INQUIRIES, MANAGE_USERS, MANAGE_SHOP, SEE_REPORTS, TAKE_CASH, CANCEL_PAYMENT, RUN_APP }
 
-private val OWNER_ONLY = setOf(Action.CANCEL_INVOICE, Action.MANAGE_USERS, Action.RUN_APP)
+private val OWNER_ONLY = setOf(Action.CANCEL_INVOICE, Action.CANCEL_PAYMENT, Action.MANAGE_USERS, Action.MANAGE_SHOP, Action.SEE_REPORTS, Action.RUN_APP)
 
 /**
  * Roles are enforced here, inside the app. Someone who extracted a phone's GitHub key could
@@ -31,3 +31,13 @@ fun User.canSee(invoice: Invoice): Boolean =
 
 fun User.canInvoice(request: ServiceRequest): Boolean =
     active && request.status == RequestStatus.PLACED && (can(Action.INVOICE_ANYONE) || isAssigned(request))
+
+/** Technicians see the purifiers of customers they have a job with. */
+fun User.canSee(purifier: Purifier, db: Db): Boolean =
+    can(Action.SEE_CUSTOMERS) || (active && db.requests.values.any { it.customerId == purifier.customerId && canSee(it) })
+
+fun User.canSee(payment: Payment, db: Db): Boolean =
+    can(Action.INVOICE_ANYONE) || (active && db.invoices[payment.invoiceId]?.let(::canSee) == true)
+
+/** Whoever does a job may note how it is going. */
+fun User.canUpdateJob(request: ServiceRequest): Boolean = canInvoice(request)

@@ -55,7 +55,7 @@ fun MessagesScreen(s: Session, go: (String) -> Unit, back: () -> Unit) {
                     Item(s.db.personName(c.with.username, me), leading = { Avatar(s.db.personName(c.with.username, me), 52.dp, s.photoOf(c.with)) }, chips = {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                             if (mine) Ticks(s, c.last)
-                            Text(c.last.text.replace('\n', ' '), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            PlainText(c.last.text.replace('\n', ' '), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                     }, end = {
                         Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -130,7 +130,7 @@ private fun Bubble(s: Session, m: ChatMessage) {
             shape = RoundedCornerShape(18.dp, 18.dp, if (mine) 4.dp else 18.dp, if (mine) 18.dp else 4.dp),
         ) {
             Column(Modifier.padding(12.dp, 8.dp)) {
-                Text(m.text)
+                PlainText(m.text)
                 Row(Modifier.align(Alignment.End), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(local(m.at).format(clock), style = MaterialTheme.typography.labelSmall, color = LocalContentColor.current.copy(alpha = 0.7f))
                     if (mine) Ticks(s, m, LocalContentColor.current.copy(alpha = 0.7f))

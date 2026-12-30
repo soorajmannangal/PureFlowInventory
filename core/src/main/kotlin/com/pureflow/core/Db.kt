@@ -29,6 +29,16 @@ object Folders {
     val invoices = Folder("data/invoices", Invoice.serializer()) { it.id }
     val movements = Folder("data/movements", Movement.serializer()) { it.id }
     val chats = Folder("data/chats", ChatDay.serializer()) { it.id }
+    val purifiers = Folder("data/purifiers", Purifier.serializer()) { it.id }
+    val amcs = Folder("data/amcs", Amc.serializer()) { it.id }
+    val payments = Folder("data/payments", Payment.serializer()) { it.id }
+    val handovers = Folder("data/handovers", Handover.serializer()) { it.id }
+    val jobs = Folder("data/jobs", Job.serializer()) { it.requestId }
+    val followUps = Folder("data/follow-ups", FollowUp.serializer()) { it.invoiceId }
+    val partPrices = Folder("data/part-prices", PartPrice.serializer()) { it.partId }
+    val suppliers = Folder("data/suppliers", Supplier.serializer()) { it.id }
+    const val TARGET = "data/target.json"
+    const val SHOP = "data/shop.json"
     const val SETTINGS = "data/app.json"
     const val MOVE = "data/move.json"
     const val COUNTERS = "data/counters.json"
@@ -56,6 +66,16 @@ class Db(val files: Map<String, String>) {
     val invoices: Map<String, Invoice>
     val movements: Map<String, Movement>
     val chats: Map<String, ChatDay>
+    val purifiers: Map<String, Purifier>
+    val amcs: Map<String, Amc>
+    val payments: Map<String, Payment>
+    val handovers: Map<String, Handover>
+    val jobs: Map<String, Job>
+    val followUps: Map<String, FollowUp>
+    val partPrices: Map<String, PartPrice>
+    val suppliers: Map<String, Supplier>
+    val shop: Shop
+    val target: Target
     val counters: Counters
     val settings: AppSettings
     val move: Move?
@@ -88,6 +108,14 @@ class Db(val files: Map<String, String>) {
         invoices = load(Folders.invoices)
         movements = load(Folders.movements)
         chats = load(Folders.chats)
+        purifiers = load(Folders.purifiers)
+        amcs = load(Folders.amcs)
+        payments = load(Folders.payments)
+        handovers = load(Folders.handovers)
+        jobs = load(Folders.jobs)
+        followUps = load(Folders.followUps)
+        partPrices = load(Folders.partPrices)
+        suppliers = load(Folders.suppliers)
         fun <T> single(path: String, serializer: KSerializer<T>): T? = files[path]?.let {
             try {
                 PrettyJson.decodeFromString(serializer, it)
@@ -96,16 +124,36 @@ class Db(val files: Map<String, String>) {
                 null
             }
         }
+        target = single(Folders.TARGET, Target.serializer()) ?: Target()
+        shop = single(Folders.SHOP, Shop.serializer()) ?: Shop()
         counters = single(Folders.COUNTERS, Counters.serializer()) ?: Counters()
         settings = single(Folders.SETTINGS, AppSettings.serializer()) ?: AppSettings()
         move = single(Folders.MOVE, Move.serializer())
         unreadable = bad
     }
 
+    internal val purifiersByCustomer: Map<String, List<Purifier>> = purifiers.values.groupBy { it.customerId }
+
+    internal val paymentsByInvoice: Map<String, List<Payment>> = payments.values.groupBy { it.invoiceId }.mapValues { (_, l) -> l.sortedBy { it.createdAt } }
+
     private val stockByPart: Map<String, Int> =
         movements.values.groupingBy { it.partId }.fold(0) { sum, m -> sum + m.qty }
 
+    private val stockByPlace: Map<Pair<String, String?>, Int> =
+        movements.values.groupingBy { it.partId to it.technicianId }.fold(0) { sum, m -> sum + m.qty }
+
+    /** Everything the shop owns of a part, on the shelf and with technicians. */
     fun stock(partId: String): Int = stockByPart[partId] ?: 0
+
+    /** What lies on the shelf when [technicianId] is null, else what that technician carries. */
+    fun stockAt(partId: String, technicianId: String?): Int = stockByPlace[partId to technicianId] ?: 0
+
+    /** What [technicianId] can use on a job: their own bag first, then the shelf. */
+    fun stockFor(partId: String, technicianId: String?): Int =
+        stockAt(partId, null) + if (technicianId == null) 0 else stockAt(partId, technicianId).coerceAtLeast(0)
+
+    /** Who carries a part, and how many. */
+    fun carriers(partId: String): Map<String, Int> = stockByPlace.filter { (key, n) -> key.first == partId && key.second != null && n != 0 }.mapKeys { it.key.second!! }
 
     /** Usernames whose card was encrypted by an older version. */
     val lockedCards: List<String> by lazy {

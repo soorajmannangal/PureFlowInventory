@@ -11,6 +11,7 @@ import androidx.compose.ui.unit.dp
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.compose.*
 import com.pureflow.app.R
+import com.pureflow.core.ReportKind
 import com.pureflow.core.User
 
 private enum class Tab(val route: String, val label: String, @DrawableRes val icon: Int) {
@@ -24,7 +25,7 @@ private fun tabsFor(user: User) =
     if (user.admin) listOf(Tab.HOME, Tab.USERS, Tab.ACTIVITY, Tab.MORE) else listOf(Tab.HOME, Tab.REQUESTS, Tab.INVOICES, Tab.STOCK, Tab.MORE)
 
 @Composable
-fun MainScreen(s: Session, snackbar: SnackbarHostState, start: String = Tab.HOME.route, openChat: String? = null, onChatOpened: () -> Unit = {}) {
+fun MainScreen(s: Session, snackbar: SnackbarHostState, start: String = Tab.HOME.route, openPage: String? = null, onPageOpened: () -> Unit = {}) {
     val nav = rememberNavController()
     val tabs = tabsFor(s.user)
     val route = nav.currentBackStackEntryAsState().value?.destination?.route
@@ -38,7 +39,7 @@ fun MainScreen(s: Session, snackbar: SnackbarHostState, start: String = Tab.HOME
     val back: () -> Unit = { nav.popBackStack() }
     // The same page is a tab for some roles, and opens from More for others.
     fun backUnless(tab: Tab) = back.takeIf { tab !in tabs }
-    LaunchedEffect(openChat) { if (openChat != null) { nav.navigate("chat/$openChat") { launchSingleTop = true }; onChatOpened() } }
+    LaunchedEffect(openPage) { if (openPage != null) { nav.navigate(openPage) { launchSingleTop = true }; onPageOpened() } }
     Scaffold(
         snackbarHost = { SnackbarHost(snackbar) },
         bottomBar = {
@@ -57,7 +58,14 @@ fun MainScreen(s: Session, snackbar: SnackbarHostState, start: String = Tab.HOME
             composable("home") { HomeScreen(s, go) }
             composable("due") { DueScreen(s, go, back) }
             composable("requests") { RequestsScreen(s, go, backUnless(Tab.REQUESTS)) }
-            composable("request/new?customer={customer}") { NewRequestScreen(s, it.arguments?.getString("customer"), back) }
+            composable("request/new?customer={customer}&purifier={purifier}") { NewRequestScreen(s, it.arguments?.getString("customer"), it.arguments?.getString("purifier"), back) }
+            composable("purifier/{id}") { PurifierScreen(s, it.arguments!!.getString("id")!!, go, back) }
+            composable("amcs") { AmcsScreen(s, go, back) }
+            composable("amc/new?purifier={purifier}") { NewAmcScreen(s, it.arguments?.getString("purifier"), go, back) }
+            composable("payments") { PaymentsScreen(s, go, back) }
+            composable("plan") { PlanScreen(s, go, back) }
+            composable("shop") { ShopScreen(s, back) }
+            composable("owner-home") { OwnerHomeScreen(s, go, back) }
             composable("request/{id}") { RequestScreen(s, it.arguments!!.getString("id")!!, go, back) }
             composable("invoices") { InvoicesScreen(s, go, backUnless(Tab.INVOICES)) }
             composable("invoice/new?request={request}&inquiry={inquiry}") {
@@ -81,7 +89,8 @@ fun MainScreen(s: Session, snackbar: SnackbarHostState, start: String = Tab.HOME
             composable("team") { TeamScreen(s, go, back) }
             composable("team/{key}") { TeamMemberScreen(s, it.arguments!!.getString("key")!!, go, back) }
             composable("view-home/{key}") { ViewHomeScreen(s, it.arguments!!.getString("key")!!, go, back) }
-            composable("reports") { ReportsScreen(s, back) }
+            composable("reports") { ReportsScreen(s, go, back) }
+            composable("report/{kind}") { ReportScreen(s, ReportKind.valueOf(it.arguments!!.getString("kind")!!), back) }
             composable("lists/{kind}") { ListScreen(s, ListKind.valueOf(it.arguments!!.getString("kind")!!), back) }
             composable("users") { UsersScreen(s, go, backUnless(Tab.USERS)) }
             composable("activity") { ActivityScreen(s, backUnless(Tab.ACTIVITY)) }

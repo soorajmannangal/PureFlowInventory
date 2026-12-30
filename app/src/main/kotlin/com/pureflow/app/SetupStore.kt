@@ -27,6 +27,28 @@ class SetupStore(context: Context) {
         prefs.edit().putString("setup", lock(Json.encodeToString(SetupCode.serializer(), code))).putBoolean("signedIn", staySignedIn && signedIn).commit()
     }
 
+    /** Whether PureFlow asks for the phone's fingerprint or screen lock. */
+    var locked: Boolean
+        get() = prefs.getBoolean("locked", false)
+        set(value) = prefs.edit().putBoolean("locked", value).apply()
+
+    var language: String?
+        get() = prefs.getString("language", null)
+        set(value) = prefs.edit().putString("language", value).apply()
+
+    /** Where the engineering admin's phone sends the nightly backup, or null for this phone only. */
+    var backup: Address?
+        get() = unlock("backup")?.let { json.decodeFromString(Address.serializer(), it) }
+        set(value) = prefs.edit().putString("backup", value?.let { lock(Json.encodeToString(Address.serializer(), it)) }).apply()
+
+    /** When the last backup was made, and what went wrong since, if anything. */
+    var backupAt: String?
+        get() = prefs.getString("backupAt", null)
+        set(value) = prefs.edit().putString("backupAt", value).apply()
+    var backupProblem: String?
+        get() = prefs.getString("backupProblem", null)
+        set(value) = prefs.edit().putString("backupProblem", value).apply()
+
     /** The last move this phone followed. */
     val followed: String? get() = prefs.getString("followed", null)
 

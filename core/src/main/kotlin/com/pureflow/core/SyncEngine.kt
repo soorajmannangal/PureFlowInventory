@@ -50,6 +50,10 @@ class SyncEngine(
     private val retryDelay: (attempt: Int) -> Long = { 150L * it + Random.nextLong(250) },
     /** Where this phone goes for a [Move], or null if it has already followed it or was left out. */
     private val follow: (Move) -> Follow? = { null },
+    /** Photos taken on this phone that GitHub does not have yet. */
+    private val outbox: File? = null,
+    /** Photos already fetched. Android may empty it. */
+    private val photoCache: File? = null,
 ) {
     @Volatile private var remote = remote
     private val syncLock = Mutex()
@@ -89,6 +93,7 @@ class SyncEngine(
                     val op = synchronized(storeLock) { stored.pending.firstOrNull() } ?: break
                     send(op)
                 }
+                sendPhotos()
                 _state.update { it.copy(offline = false, accessProblem = null, syncMs = (System.nanoTime() - started) / 1_000_000) }
                 true
             } catch (e: IOException) {
@@ -101,6 +106,70 @@ class SyncEngine(
                 false
             } finally {
                 _state.update { it.copy(syncing = false) }
+            }
+        }
+    }
+
+    /** Keeps [picture] until it is uploaded, and notes it on the job. The note tells the other phones that it is coming. */
+    suspend fun addPhoto(op: AddJobPhoto, picture: String): SaveResult = withContext(io) {
+        val file = File(outbox!!, "${op.id}.txt")
+        outbox.mkdirs()
+        file.writeText(picture)
+        try { submit(op) } catch (e: RuleException) { file.delete(); throw e }
+    }
+
+    private fun sendPhotos() {
+        val waiting = outbox?.listFiles()?.filter { it.extension == "txt" }.orEmpty()
+        if (waiting.isEmpty()) return
+        val now = synchronized(storeLock) { stored }
+        val unsent = now.pending.map { it.id }.toSet()
+        val known = Db(now.snapshot!!.files).jobs.values.flatMap { it.photos }.map { it.id }.toSet()
+        // A photo whose job was refused belongs nowhere.
+        val (ready, orphans) = waiting.filter { it.nameWithoutExtension !in unsent }.partition { it.nameWithoutExtension in known }
+        for (few in ready.chunked(5)) {
+            remote.savePhotos(few.associate { it.nameWithoutExtension to it.readText() })
+            for (file in few) cache(file.nameWithoutExtension, file.readText()).also { file.delete() }
+        }
+        orphans.forEach { it.delete() }
+    }
+
+    private fun cache(id: String, picture: String) { photoCache?.let { it.mkdirs(); File(it, "$id.txt").writeText(picture) } }
+
+    /** A photo as base64, or null if it is not uploaded yet. Throws [IOException] without a connection. */
+    suspend fun photo(id: String): String? = withContext(io) {
+        listOfNotNull(outbox, photoCache).map { File(it, "$id.txt") }.firstOrNull { it.exists() }?.readText()
+            ?: remote.photo(id)?.also { cache(id, it) }
+    }
+
+    /** Copies everything, with its photos, to [target], which keeps every night's state in its history. */
+    suspend fun backUpTo(target: GitHubRemote, by: String): Unit = withContext(io) {
+        syncLock.withLock {
+            if (target.repo.equals(remote.repo, ignoreCase = true)) throw RuleException("The backup must go to another repository than the data")
+            copy(Backups.of(pull().files), target, by, Backups.MESSAGE)
+            (remote as? GitHubRemote)?.copyPhotosTo(target)
+        }
+    }
+
+    /** Puts the business data back as it is in [backup]. See [Backups.changes] for what stays. */
+    suspend fun restore(backup: Map<String, String>, by: String): Unit = withContext(io) {
+        syncLock.withLock {
+            var attempt = 1
+            while (true) {
+                val base = pull()
+                val db = Db(base.files)
+                if (db.users[by]?.can(Action.RUN_APP) != true) throw RuleException("Only the engineering admin can do this")
+                if (synchronized(storeLock) { stored.pending.isNotEmpty() }) throw RuleException("Wait until everything on this phone has synced")
+                if (db.move?.isTo(remote.repo) == false) throw RuleException("The data has already moved. Sync this phone first")
+                val changes = Backups.changes(base.files, backup)
+                if (changes.isEmpty()) return@withLock
+                try {
+                    val saved = remote.commit(base, changes, "${Backups.RESTORE} ($by)", by)
+                    change { it.copy(snapshot = saved) }
+                    return@withLock
+                } catch (e: ConflictException) {
+                    if (attempt == MAX_ATTEMPTS) throw RuleException("People are saving a lot right now. Nothing was restored. Try again in a few minutes")
+                    delay(retryDelay(attempt++))
+                }
             }
         }
     }
@@ -147,10 +216,15 @@ class SyncEngine(
                 if (synchronized(storeLock) { stored.pending.isNotEmpty() }) throw RuleException("Wait until everything on this phone has synced")
                 if (db.move?.isTo(remote.repo) == false) throw RuleException("The data has already moved. Sync this phone first")
                 val mark = move.file()
-                if (away) copy(source.files + mark, target, move.by)
+                if (away) {
+                    copy(source.files + mark, target, move.by, Move.COPY)
+                    (remote as? GitHubRemote)?.copyPhotosTo(target)
+                }
                 try {
                     val saved = remote.commit(source, mapOf(mark), "${if (away) Move.MOVE else Move.NEW_KEY} (${move.by})", move.by)
                     change { it.copy(snapshot = saved) }
+                    // Photos do not hold up the data, so one may have arrived since the copy.
+                    if (away) try { (remote as? GitHubRemote)?.copyPhotosTo(target) } catch (e: IOException) { /* The move itself is done. */ }
                     return@withLock
                 } catch (e: ConflictException) {
                     if (attempt == MAX_ATTEMPTS) throw RuleException("People are saving a lot right now. Nothing has moved. Try again in a few minutes")
@@ -160,14 +234,14 @@ class SyncEngine(
         }
     }
 
-    private fun copy(files: Map<String, String>, target: GitHubRemote, by: String) {
+    private fun copy(files: Map<String, String>, target: GitHubRemote, by: String, mark: String) {
         val there = target.pull(null)
         // A copy that was broken off may be finished, but nobody else's data is ever overwritten.
-        if (there.files.isNotEmpty() && !target.messageOf(there.commit).startsWith(Move.COPY)) {
+        if (there.files.isNotEmpty() && !target.messageOf(there.commit).startsWith(mark)) {
             throw RuleException("${target.repo} already holds data. Use an empty repository")
         }
         val changes = files.filter { (path, text) -> there.files[path] != text } + (there.files.keys - files.keys).associateWith { null }
-        if (changes.isNotEmpty()) target.commit(there, changes, "${Move.COPY} ($by)", by)
+        if (changes.isNotEmpty()) target.commit(there, changes, "$mark ($by)", by)
         if (target.pull(null).files != files) throw IOException("The copy does not match the original")
     }
 

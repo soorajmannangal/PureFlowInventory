@@ -126,6 +126,8 @@ data class ServiceRequest(
     val resolvedAt: String? = null,
     val rejectReason: String? = null,
     val invoiceId: String? = null,
+    /** Versions before 2.8 drop this when they save the request; [Db.purifierOf] then works it out. */
+    val purifierId: String? = null,
 )
 
 @Serializable
@@ -168,6 +170,11 @@ data class Invoice(
     val createdAt: String,
     val cancelledAt: String? = null,
     val cancelReason: String? = null,
+    val purifierId: String? = null,
+    /** The AMC contract this visit was done under, or that this invoice sold. */
+    val amcId: String? = null,
+    /** The GST included in the amounts, in hundredths of a percent. Null when the shop did not charge GST. */
+    val gstRate: Int? = null,
 ) {
     val totalPaise: Long get() = lines.sumOf { it.amountPaise }
     val label: String get() = "INV-" + number.toString().padStart(4, '0')
@@ -183,6 +190,11 @@ data class Movement(
     val by: String,
     val at: String,
     val invoiceId: String? = null,
+    /** Whose bag the parts went into or came out of. Null is the shop's own shelf. */
+    val technicianId: String? = null,
+    /** What one piece cost, on purchases and on parts used. */
+    val unitCostPaise: Long? = null,
+    val supplierId: String? = null,
 )
 
 @Serializable data class Counters(val lastInvoice: Int = 0)

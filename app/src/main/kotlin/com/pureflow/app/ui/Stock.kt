@@ -16,7 +16,7 @@ import java.time.LocalDate
 
 private fun signed(n: Int) = if (n > 0) "+$n" else "$n"
 
-private enum class StockFilter(val label: String) { ALL("All"), LOW("Low"), OUT("Out of stock") }
+private enum class StockFilter(val label: String) { ALL("All"), LOW("Low"), OUT("Out of stock"), MINE("With me") }
 
 @Composable
 fun StockChip(have: Int, p: Part) = when {
@@ -35,6 +35,7 @@ fun StockScreen(s: Session, go: (String) -> Unit, back: (() -> Unit)? = null) {
         StockFilter.ALL -> true
         StockFilter.LOW -> p in low && s.db.stock(p.id) > 0
         StockFilter.OUT -> s.db.stock(p.id) <= 0
+        StockFilter.MINE -> s.db.stockAt(p.id, s.user.technicianId) > 0
     }
     val list = remember(s.db, search, filter) {
         s.db.parts.values.filter { matches(it, filter) && (it.name + " " + it.details).contains(search.trim(), true) }.sortedBy { it.name.lowercase() }
@@ -46,7 +47,7 @@ fun StockScreen(s: Session, go: (String) -> Unit, back: (() -> Unit)? = null) {
     }) { padding ->
         PageList(padding) {
             item { SearchField("Search parts", search) { search = it } }
-            item { Choices(StockFilter.entries, filter, { f -> "${f.label} (${s.db.parts.values.count { matches(it, f) }})" }) { filter = it } }
+            item { Choices(StockFilter.entries.filter { it != StockFilter.MINE || s.user.technicianId != null }, filter, { f -> "${f.label} (${s.db.parts.values.count { matches(it, f) }})" }) { filter = it } }
             if (list.isEmpty()) item {
                 if (s.db.parts.isEmpty()) Empty(R.drawable.ic_inventory_2, "No parts yet", "Add the parts you use, with how many you have now.")
                 else Empty(R.drawable.ic_search, "No parts found", "Try a shorter word, or another filter.")
@@ -54,7 +55,7 @@ fun StockScreen(s: Session, go: (String) -> Unit, back: (() -> Unit)? = null) {
             items(list, key = { it.id }) { p ->
                 val have = s.db.stock(p.id)
                 Panel(onClick = { go("part/${p.id}") }) {
-                    Item(p.name, p.details, leading = { IconTile(R.drawable.ic_inventory_2) }, end = { StockChip(have, p) })
+                    Item(p.name, p.details, leading = { IconTile(R.drawable.ic_inventory_2) }, end = { StockChip(have, p) }, chips = s.user.technicianId?.let { s.db.stockAt(p.id, it) }?.takeIf { it > 0 }?.let { n -> { Chip("$n with you", Tone.VIOLET, R.drawable.ic_engineering) } })
                     StockMeter(have, p)
                 }
             }
@@ -73,6 +74,7 @@ fun PartScreen(s: Session, id: String, back: () -> Unit) {
     val p = s.db.parts[id]
     var editing by remember { mutableStateOf(false) }
     var changing by remember { mutableStateOf(0) }
+    var moving by remember { mutableStateOf(0) }
     val history = remember(s.db, id) { s.db.movements.values.filter { it.partId == id }.sortedByDescending { it.at } }
     Page(p?.name ?: "Part", back, actions = {
         if (p != null && s.can(Action.EDIT_LISTS)) IconButton({ editing = true }) { Ic(R.drawable.ic_edit, label = "Edit part") }
@@ -96,6 +98,26 @@ fun PartScreen(s: Session, id: String, back: () -> Unit) {
                     }
                 }
             }
+            if (p != null) item {
+                val carriers = s.db.carriers(id).toList().sortedBy { (t, _) -> s.db.technicians[t]?.name ?: "" }
+                if (s.can(Action.CHANGE_STOCK) || carriers.isNotEmpty()) Panel("Where it is") {
+                    Fact("On the shelf", "${s.db.stockAt(id, null)}")
+                    for ((t, n) in carriers) Fact(s.db.technicians[t]?.name ?: "?", "$n")
+                    if (s.can(Action.CHANGE_STOCK)) Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        FilledTonalButton({ moving = 1 }, Modifier.weight(1f)) { Text("Give to technician") }
+                        if (carriers.isNotEmpty()) OutlinedButton({ moving = -1 }, Modifier.weight(1f)) { Text("Take back") }
+                    }
+                }
+            }
+            val price = s.db.partPrices[id]
+            if (price != null && s.can(Action.SEE_SALES)) item {
+                Panel("Prices") {
+                    Fact("Purchase price", price.costPaise?.let(::rupees) ?: "")
+                    Fact("Selling price", price.salePaise?.let(::rupees) ?: "")
+                    if (price.costPaise != null) Fact("Stock value", rupees(price.costPaise!! * s.db.stock(id)))
+                    s.db.suppliers[price.supplierId]?.let { sup -> Item(sup.name, sup.phone, leading = { IconTile(R.drawable.ic_storefront, Tone.QUIET, 40.dp) }, end = { if (sup.phone.isNotBlank()) CallButton(sup.phone) }) }
+                }
+            }
             item { Heading("History") }
             if (history.isEmpty()) item { Hint("Nothing has gone in or out yet.") }
             items(history, key = { it.id }) { Panel { MovementItem(s, it, showPart = false) } }
@@ -103,6 +125,7 @@ fun PartScreen(s: Session, id: String, back: () -> Unit) {
     }
     if (editing && p != null) PartDialog(s, p) { editing = false }
     if (changing != 0) StockDialog(s, id, changing) { changing = 0 }
+    if (moving != 0) MoveDialog(s, id, moving) { moving = 0 }
 }
 
 @Composable
@@ -118,12 +141,38 @@ private fun StockDialog(s: Session, partId: String, sign: Int, onClose: () -> Un
     val opId = remember { newId() }
     var qty by remember { mutableStateOf("") }
     var reason by remember { mutableStateOf("") }
+    var cost by remember { mutableStateOf("") }
+    var supplier by remember { mutableStateOf(s.db.suppliers[s.db.partPrices[partId]?.supplierId]) }
     val n = qty.toIntOrNull()?.takeIf { it > 0 }
-    FormDialog(if (sign > 0) "Add stock" else "Remove stock", "Save", n != null && !s.busy, onClose, {
-        s.save(AdjustStock(opId, s.user.username, nowIso(), partId, sign * n!!, reason), onClose)
+    val costOk = cost.isBlank() || paise(cost) != null
+    FormDialog(if (sign > 0) "Add stock" else "Remove stock", "Save", n != null && costOk && !s.busy, onClose, {
+        s.save(AdjustStock(opId, s.user.username, nowIso(), partId, sign * n!!, reason, paise(cost), supplier?.id.takeIf { sign > 0 && cost.isNotBlank() }), onClose)
     }) {
         Field("Quantity", qty, { qty = it }, KeyboardType.Number)
+        if (sign > 0) {
+            Field("Purchase price of one (₹, optional)", cost, { cost = it }, KeyboardType.Decimal, error = "Enter an amount like 450".takeIf { !costOk })
+            if (cost.isNotBlank() && s.db.suppliers.isNotEmpty()) Picker("Supplier", listOf<Supplier?>(null) + s.db.suppliers.values.sortedBy { it.name }, supplier, { it?.name ?: "Not chosen" }) { supplier = it }
+        }
         Field("Reason (optional)", reason, { reason = it })
+    }
+}
+
+/** Between the shelf and a technician's bag. */
+@Composable
+private fun MoveDialog(s: Session, partId: String, sign: Int, onClose: () -> Unit) {
+    val opId = remember { newId() }
+    val carriers = s.db.carriers(partId)
+    val people = if (sign > 0) s.db.activeTechnicians() else s.db.technicians.values.filter { it.id in carriers }.sortedBy { it.name }
+    var who by remember { mutableStateOf(people.singleOrNull()) }
+    var qty by remember { mutableStateOf("") }
+    val have = if (sign > 0) s.db.stockAt(partId, null) else carriers[who?.id] ?: 0
+    val n = qty.toIntOrNull()
+    val error = if (n == null || n < 1) "Enter a quantity" else if (n > have) "Only $have left" else null
+    FormDialog(if (sign > 0) "Give to technician" else "Take back", "Save", who != null && error == null && !s.busy, onClose, {
+        s.save(MoveStock(opId, s.user.username, nowIso(), partId, who!!.id, sign * n!!), onClose)
+    }) {
+        Picker("Technician", people, who, { it.name }) { who = it }
+        Field("Quantity", qty, { qty = it }, KeyboardType.Number, error = error.takeIf { qty.isNotEmpty() })
     }
 }
 
@@ -134,15 +183,25 @@ private fun PartDialog(s: Session, part: Part?, onClose: () -> Unit) {
     var details by remember { mutableStateOf(part?.details ?: "") }
     var qty by remember { mutableStateOf("0") }
     var low by remember { mutableStateOf("${part?.lowStockAt ?: 5}") }
+    val price = s.db.partPrices[part?.id]
+    var cost by remember { mutableStateOf(price?.costPaise?.let(::typed) ?: "") }
+    var sale by remember { mutableStateOf(price?.salePaise?.let(::typed) ?: "") }
+    var code by remember { mutableStateOf(price?.gstCode ?: "") }
+    val pricesOk = listOf(cost, sale).all { it.isBlank() || paise(it) != null }
     val opening = if (part == null) qty.toIntOrNull() else 0
     val lowAt = low.toIntOrNull()
-    FormDialog(if (part == null) "New part" else "Edit part", "Save", name.isNotBlank() && opening != null && lowAt != null && !s.busy, onClose, {
-        s.save(SavePart(opId, s.user.username, nowIso(), Part(part?.id ?: opId, name, details.trim(), lowAt!!), opening!!), onClose)
+    FormDialog(if (part == null) "New part" else "Edit part", "Save", name.isNotBlank() && opening != null && lowAt != null && pricesOk && !s.busy, onClose, {
+        s.save(SavePart(opId, s.user.username, nowIso(), Part(part?.id ?: opId, name, details.trim(), lowAt!!), opening!!,
+            PartPrice("", paise(cost), paise(sale), price?.supplierId, code)), onClose)
     }) {
         Field("Name", name, { name = it })
         Field("Details (optional)", details, { details = it })
         if (part == null) Field("Quantity in stock now", qty, { qty = it }, KeyboardType.Number)
         Field("Warn when stock falls to", low, { low = it }, KeyboardType.Number)
+        Field("Purchase price (₹, optional)", cost, { cost = it }, KeyboardType.Decimal)
+        Field("Selling price (₹, optional)", sale, { sale = it }, KeyboardType.Decimal)
+        if (s.db.shop.gstin.isNotBlank()) Field("HSN code (optional)", code, { code = it }, KeyboardType.Ascii)
+        if (!pricesOk) Text("Enter an amount like 450", color = MaterialTheme.colorScheme.error)
     }
 }
 

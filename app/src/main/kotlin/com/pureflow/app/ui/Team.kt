@@ -129,7 +129,7 @@ fun TeamMemberScreen(s: Session, key: String, go: (String) -> Unit, back: () -> 
 }
 
 @Composable
-private fun Figures(vararg figures: Pair<String, String>) = Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+fun Figures(vararg figures: Pair<String, String>) = Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
     for ((label, value) in figures) Column(Modifier.weight(1f)) {
         Text(value, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
         Text(label, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
