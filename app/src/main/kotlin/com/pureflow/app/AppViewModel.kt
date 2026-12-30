@@ -135,6 +135,9 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     fun dismiss(opId: String) { engine?.dismiss(opId) }
     fun say(message: String) { messageChannel.trySend(message) }
 
+    /** True from a new setup code until the next sign-in. */
+    var newCodeTaken by mutableStateOf(false); private set
+
     fun setUp(text: String) =
         SetupCode.parse(text)?.let(::setUp) ?: say("That is not a PureFlow setup code")
 
@@ -145,6 +148,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         work {
             val e = withContext(Dispatchers.IO) { app.install(code) }
             signedIn = false
+            newCodeTaken = true
             username = code.username
             repo = code.repo
             watch(e)
@@ -309,6 +313,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private fun remember(value: Boolean) {
+        newCodeTaken = false
         app.setupStore.signedIn = value
         signedIn = value
     }

@@ -45,6 +45,14 @@ class ProfileTest {
         assertFalse(Folders.idCards.path("kiran") in db.files); assertNull(db.profile("kiran").idType); assertEquals("abc", db.profile("kiran").photo); assertEquals(content, db.idCard("office"))
     }
 
+    @Test fun `a pasted text says what is wrong with it`() {
+        val code = SetupCode("shop/data", username = "abhi", token = "github_pat_" + "A1b2".repeat(20)).encode()
+        for (good in listOf(code, "Hello,\n1. Copy this.\n\n$code", "[30/12, 5:20 pm] Shop: Hi\n\u200e$code\u200e", "*$code*", code.chunked(30).joinToString("\u200b\n"), "$code\nSent from my phone")) {
+            assertNull(SetupCode.problem(good), good); assertEquals("abhi", SetupCode.parse(good)!!.username)
+        }
+        assertContains(SetupCode.problem(" ")!!, "Nothing"); assertContains(SetupCode.problem("Hello")!!, "no setup code"); assertContains(SetupCode.problem(code.dropLast(9))!!, "not complete")
+    }
+
     @Test fun `setup codes of older versions still work`() {
         val old = """{"r":"a/b","b":"main","u":"owner","t":"t","v":"1:x"}"""
         assertEquals(SetupCode("a/b", username = "owner", token = "t"), SetupCode.parse("PF1." + java.util.Base64.getUrlEncoder().encodeToString(old.toByteArray())))

@@ -313,6 +313,19 @@ class ScreensTest {
         show("sooraj", "setup-code/kiran"); rule.onNodeWithText("They sign in with their usual password").assertExists(); shot("setup-send-existing")
     }
 
+    @Test fun `pasting a setup code always gives an answer`() {
+        val clipboard = androidx.test.core.app.ApplicationProvider.getApplicationContext<android.app.Application>().getSystemService(android.content.ClipboardManager::class.java)
+        fun copy(text: String) = clipboard.setPrimaryClip(android.content.ClipData.newPlainText("", text))
+        val kiran = db.users.getValue("kiran"); val message = setupMessage(kiran, SetupCode("a/b", username = "kiran", token = "t").encode())
+        var taken by mutableStateOf<String?>(null); var problem by mutableStateOf<String?>(null)
+        rule.setContent { PureFlowTheme { SignInScreen(remember { SnackbarHostState() }, kiran, false, {}, { taken = it }, taken != null, problem) {} } }
+        tap("Forgot password or new setup code")
+        copy("Hello"); tap("Paste setup code"); rule.onNodeWithText("no setup code in it", substring = true).assertExists(); shot("paste-problem"); assertNull(taken)
+        copy(message); tap("Paste setup code"); assertEquals(message, taken)
+        rule.onNodeWithText("Your new setup code is in place", substring = true).assertExists(); rule.onNodeWithText("Paste setup code").assertDoesNotExist(); shot("paste-done")
+        problem = "The shop's data has moved"; rule.waitForIdle(); rule.onNodeWithText("The shop's data has moved.").assertExists(); rule.onNodeWithText("in place", substring = true).assertDoesNotExist()
+    }
+
     @Test fun `setup code with a separate key`() {
         show("dev", "users"); tap("Kiran"); tap("Set up their phone"); tap("They are here"); rule.onNode(isToggleable()).performScrollTo().performClick(); rule.waitForIdle()
         rule.onNodeWithContentDescription("Setup code for Kiran").assertDoesNotExist()

@@ -33,6 +33,6 @@ class StartTest {
         rule.waitUntil(10_000) { rule.onAllNodesWithText("Scan setup code").fetchSemanticsNodes().isNotEmpty() }
         rule.onNode(hasSetTextAction()).performTextInput("hello")
         rule.onNodeWithText("Use typed code").performClick()
-        rule.waitUntil(10_000) { rule.onAllNodesWithText("That is not a PureFlow setup code").fetchSemanticsNodes().isNotEmpty() }
+        rule.waitUntil(10_000) { rule.onAllNodesWithText("no setup code in it", substring = true).fetchSemanticsNodes().isNotEmpty() }
     }
 }

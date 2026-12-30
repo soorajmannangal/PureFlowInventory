@@ -12,6 +12,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -21,6 +22,7 @@ import androidx.compose.ui.unit.dp
 import com.pureflow.app.R
 import com.pureflow.core.Address
 import com.pureflow.core.Passwords
+import com.pureflow.core.SetupCode
 import com.pureflow.core.SyncState
 import com.pureflow.core.User
 
@@ -68,14 +70,23 @@ private fun BigButton(text: String, busy: Boolean, enabled: Boolean = true, onCl
 @Composable
 private fun CodeEntry(busy: Boolean, onScan: () -> Unit, onCode: (String) -> Unit) {
     var code by remember { mutableStateOf("") }
+    var problem by remember { mutableStateOf<String?>(null) }
     val context = LocalContext.current
+    val keyboard = LocalSoftwareKeyboardController.current
+    fun use(text: String) {
+        keyboard?.hide()
+        problem = SetupCode.problem(text)
+        if (problem == null) onCode(text)
+    }
     BigButton("Scan setup code", busy, onClick = onScan)
     FilledTonalButton({
         val copied = context.getSystemService(ClipboardManager::class.java).primaryClip?.getItemAt(0)?.coerceToText(context)?.toString().orEmpty()
-        onCode(copied)
+        use(copied)
     }, Modifier.fillMaxWidth().heightIn(min = 52.dp), enabled = !busy) { Ic(R.drawable.ic_content_paste, 18.dp); Spacer(Modifier.width(8.dp)); Text("Paste setup code") }
+    // Shown right here, because a notice at the bottom can be hidden by the keyboard.
+    problem?.let { Text(it, color = MaterialTheme.colorScheme.error) }
     OutlinedTextField(code, { code = it }, Modifier.fillMaxWidth(), shape = FieldShape, label = { Text("Or type the code") }, maxLines = 3)
-    OutlinedButton({ onCode(code) }, Modifier.fillMaxWidth(), enabled = code.isNotBlank() && !busy) { Text("Use typed code") }
+    OutlinedButton({ use(code) }, Modifier.fillMaxWidth(), enabled = code.isNotBlank() && !busy) { Text("Use typed code") }
 }
 
 @Composable
@@ -126,10 +137,18 @@ fun ChoosePasswordScreen(snackbar: SnackbarHostState, user: User, busy: Boolean,
 }
 
 @Composable
-fun SignInScreen(snackbar: SnackbarHostState, user: User, busy: Boolean, onScan: () -> Unit, onCode: (String) -> Unit, onSignIn: (String) -> Unit) {
+fun SignInScreen(
+    snackbar: SnackbarHostState, user: User, busy: Boolean, onScan: () -> Unit, onCode: (String) -> Unit,
+    /** True after a new setup code was taken, because this page otherwise looks the same as before. */
+    newCodeTaken: Boolean = false,
+    /** Why the shop's data cannot be reached with the code this phone has. */
+    accessProblem: String? = null,
+    onSignIn: (String) -> Unit,
+) {
     var password by remember { mutableStateOf("") }
-    var newCode by remember { mutableStateOf(false) }
-    Entry(snackbar, "Hello, ${user.name}", "Enter your password to continue.") {
+    var newCode by remember(newCodeTaken) { mutableStateOf(false) }
+    Entry(snackbar, "Hello, ${user.name}", if (newCodeTaken && accessProblem == null) "Your new setup code is in place. Now sign in with your usual password." else "Enter your password to continue.") {
+        if (accessProblem != null) Text("$accessProblem.", color = MaterialTheme.colorScheme.error)
         PasswordField("Password", password) { password = it }
         BigButton("Sign in", busy, password.isNotEmpty()) { onSignIn(password) }
         TextButton({ newCode = !newCode }) { Text("Forgot password or new setup code") }

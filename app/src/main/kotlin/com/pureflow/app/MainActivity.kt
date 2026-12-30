@@ -70,7 +70,7 @@ class MainActivity : ComponentActivity() {
             !sync.loaded -> LoadingScreen(snackbar, sync, vm::refresh, ::scan, vm::setUp)
             user == null || !user.active -> LockedScreen(snackbar, username, vm::refresh)
             user.password == null -> ChoosePasswordScreen(snackbar, user, vm.busy) { vm.choosePassword(user, it) }
-            !vm.signedIn -> SignInScreen(snackbar, user, vm.busy, ::scan, vm::setUp) { vm.signIn(user, it) }
+            !vm.signedIn -> SignInScreen(snackbar, user, vm.busy, ::scan, vm::setUp, vm.newCodeTaken, sync.accessProblem) { vm.signIn(user, it) }
             else -> MainScreen(
                 Session(sync, user, vm.busy, vm::save, vm::dismiss, vm::refresh, vm::signOut,
                     { now, next, done -> vm.changePassword(user, now, next, done) },
