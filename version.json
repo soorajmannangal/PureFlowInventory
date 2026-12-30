@@ -1,7 +1,7 @@
 {
-  "versionCode": 12,
-  "versionName": "2.7.2",
-  "file": "pureflow-2.7.2.apk",
-  "sha256": "caeebb4a58e27dbb20c850ec8659d919989fbf15c2f2413bee5f91967f6bb0e4",
-  "notes": "A clearer setup message for people who already have PureFlow"
+  "versionCode": 13,
+  "versionName": "2.7.3",
+  "file": "pureflow-2.7.3.apk",
+  "sha256": "2ee52a8def19deba5fc4397517874751d19bd3793165ac10b7e478c2bf3b12fc",
+  "notes": "Pasting a setup code now always says what happened"
 }
