@@ -37,6 +37,8 @@ class StorageDesk(
     val restoreKept: (String) -> Unit = {},
     val restoreNight: (Version) -> Unit = {},
     val restoreFile: () -> Unit = {},
+    val volume: OnlineVolume? = null,
+    val loadVolume: () -> Unit = {},
 )
 
 /** [repo] is null while backups stay on this phone only. [kept] are the names of the copies here, [nights] those in the repository. */

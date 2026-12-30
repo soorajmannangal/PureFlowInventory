@@ -51,4 +51,16 @@ class PhotoAndBackupTest {
             a.moveTo(target, Move.create("m", "admin", AT, target.address, emptyMap())); assertEquals("text25", target.photo("p25")); assertEquals("text1", target.photo("p1"))
         } }
     }
+
+    @Test fun `data volume counts every file once, and photos separately`() = runBlocking {
+        FakeGitHub(folder("a"), seed()).use { hub ->
+            assertEquals(OnlineVolume(0, 0, 12), hub.remote().volume())
+            hub.remote().savePhotos(mapOf("x" to "12345", "y" to "123")); assertEquals(OnlineVolume(2, 8, 12), hub.remote().volume())
+        }
+        val files = seed() + ("data/new-kind/1.json" to "വെ"); val rows = DataVolume.rows(files)
+        assertEquals(files.size, rows.sumOf { it.files }); assertEquals(files.values.sumOf { it.encodeToByteArray().size.toLong() }, rows.sumOf { it.bytes })
+        assertEquals(VolumeRow("Settings and other", 1, 6), rows.single { it.label == "Settings and other" })
+        assertEquals("Phones and logins" to 5, DataVolume.fullestFolder(files))
+        assertEquals(listOf("900 bytes", "2 KB", "1.5 MB", "2.00 GB"), listOf(900L, 2_100L, 1_572_864L, 2_147_483_648L).map(DataVolume::size))
+    }
 }

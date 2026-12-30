@@ -74,8 +74,8 @@ class FakeGitHub(private val dir: File, seed: Map<String, String>?, private val 
                     put("tree", buildJsonObject { put("sha", git("rev-parse", path.substringAfterLast('/') + "^{tree}")) })
                 }.toString())
             x.requestMethod == "GET" && path.startsWith("/git/trees/") -> {
-                val rows = git("ls-tree", "-r", path.substringAfterLast('/')).lines().filter { it.isNotBlank() }.map {
-                    val (meta, p) = it.split("\t"); """{"path":"$p","type":"blob","sha":"${meta.split(" ")[2]}"}"""
+                val rows = git("ls-tree", "-r", "-l", path.substringAfterLast('/')).lines().filter { it.isNotBlank() }.map {
+                    val (meta, p) = it.split("\t"); """{"path":"$p","type":"blob","sha":"${meta.split(" ")[2]}","size":${meta.substringAfterLast(" ")}}"""
                 }
                 reply(x, 200, """{"truncated":false,"tree":[${rows.joinToString(",")}]}""")
             }

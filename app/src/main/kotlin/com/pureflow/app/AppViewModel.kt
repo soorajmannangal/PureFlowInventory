@@ -27,6 +27,7 @@ import com.pureflow.core.CheckIn
 import com.pureflow.core.Device
 import com.pureflow.core.GitHubRemote
 import com.pureflow.core.Move
+import com.pureflow.core.OnlineVolume
 import com.pureflow.core.Op
 import com.pureflow.core.Passwords
 import com.pureflow.core.Release
@@ -229,6 +230,20 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 } catch (e: IOException) {
                     null
                 }
+            }
+        }
+    }
+
+    var volume by mutableStateOf<OnlineVolume?>(null); private set
+
+    fun loadVolume() {
+        viewModelScope.launch {
+            try {
+                volume = withContext(Dispatchers.IO) { app.remote?.volume() }
+            } catch (e: IOException) {
+                // The page keeps the last figures and says when it is offline.
+            } catch (e: AccessException) {
+                // The sync notice already explains this.
             }
         }
     }

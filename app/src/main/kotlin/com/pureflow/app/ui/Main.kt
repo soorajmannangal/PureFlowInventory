@@ -95,6 +95,7 @@ fun MainScreen(s: Session, snackbar: SnackbarHostState, start: String = Tab.HOME
             composable("users") { UsersScreen(s, go, backUnless(Tab.USERS)) }
             composable("activity") { ActivityScreen(s, backUnless(Tab.ACTIVITY)) }
             composable("phones") { PhonesScreen(s, back) }
+            composable("volume") { VolumeScreen(s, back) }
             composable("storage") { StorageScreen(s, back) }
             composable("reset") { ResetScreen(s, back) }
             composable("user/new?role={role}&technician={technician}") { entry ->

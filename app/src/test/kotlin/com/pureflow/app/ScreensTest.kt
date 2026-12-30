@@ -373,6 +373,14 @@ class ScreensTest {
         rule.onNodeWithText("GitHub", substring = true).assertDoesNotExist()
     }
 
+    @Test fun `an owner cannot open data volume by address`() { show("sooraj", "volume"); rule.onNodeWithText("This page is only for the engineering admin.").assertExists() }
+
+    @Test fun `admin sees how much data is saved`() {
+        desk = StorageDesk("shop/data", volume = OnlineVolume(12, 1_900_000, 5_300))
+        show("dev", "more"); tap("Data volume"); rule.onNodeWithText("5.2 MB").assertExists(); rule.onNodeWithText("Job photos").assertExists(); shot("volume")
+        rule.onNodeWithText("Fullest folder", substring = true).performScrollTo(); shot("volume-lower")
+    }
+
     @Test fun `an owner cannot open data storage by address`() { show("sooraj", "storage"); rule.onNodeWithText("This page is only for the engineering admin.").assertExists() }
 
     @Test fun `admin moves the data once every phone is ready`() {

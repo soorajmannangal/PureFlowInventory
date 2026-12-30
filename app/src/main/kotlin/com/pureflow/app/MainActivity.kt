@@ -82,7 +82,7 @@ class MainActivity : FragmentActivity() {
                     { now, next, done -> vm.changePassword(user, now, next, done) },
                     vm.version, vm.update, ::installUpdate, { vm.checkForUpdate(asked = true) }, ::shareApp, vm::setupCode, vm.health, vm::loadHealth, vm::saveQuietly, ::allowNotifications,
                     storage = StorageDesk(vm.repo, vm.moving, vm.moveProblem, vm.oldPlace, vm::checkOldPlace, vm::moveData, ::exportBackup,
-                        vm.backup, vm::loadBackups, vm::backUpNow, vm::setBackupPlace, vm::forgetBackupPlace, vm::restoreKept, vm::restoreNight, { pickBackup.launch(arrayOf("application/zip", "application/octet-stream")) }),
+                        vm.backup, vm::loadBackups, vm::backUpNow, vm::setBackupPlace, vm::forgetBackupPlace, vm::restoreKept, vm::restoreNight, { pickBackup.launch(arrayOf("application/zip", "application/octet-stream")) }, vm.volume, vm::loadVolume),
                     phone = PhoneDesk(vm.language, vm::chooseLanguage, if (canLock) vm.lockOn else null, ::turnLock, vm::photo, vm::addPhoto)),
                 snackbar, openPage = openPage, onPageOpened = { openPage = null },
             )

@@ -228,6 +228,11 @@ class GitHubRemote(
         return Usage(limits.text("remaining").toInt(), limits.text("limit").toInt(), getJson("").text("size").toInt())
     }
 
+    fun volume(): OnlineVolume {
+        val photos = photoHead()?.let { head -> getJson("/git/trees/$head?recursive=1").getValue("tree").jsonArray.map { it.jsonObject }.filter { it.text("type") == "blob" && it.text("path").startsWith("photos/") } }.orEmpty()
+        return OnlineVolume(photos.size, photos.sumOf { it.text("size").toLong() }, getJson("").text("size").toInt())
+    }
+
     private fun head(knownCommit: String?): String {
         val request = request("/git/ref/heads/$branch")
         val usable = etag.takeIf { etagCommit != null && etagCommit == knownCommit }
