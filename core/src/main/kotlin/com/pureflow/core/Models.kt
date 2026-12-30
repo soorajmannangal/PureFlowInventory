@@ -38,6 +38,10 @@ data class User(
 @Serializable
 data class FormerUser(val username: String, val name: String, val role: Role, val admin: Boolean = false, val deletedAt: String, val deletedBy: String)
 
+/** The one owner who may delete users, chosen by the engineering admin. In its own file, because older phones drop fields they do not know. */
+@Serializable
+data class AdminOwner(val username: String? = null)
+
 /** Settings of the whole shop. After a reset, saves made before [resetAt] are refused. */
 @Serializable
 data class AppSettings(val testMode: Boolean = false, val resetId: String? = null, val resetAt: String? = null)

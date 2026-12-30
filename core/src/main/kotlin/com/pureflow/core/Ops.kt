@@ -388,6 +388,7 @@ data class SaveUser(
         if (isNew && before == u) return emptyMap()
         user.need(Action.MANAGE_USERS)
         rule(isNew || before == null || user.canSee(before)) { "User not found" }
+        rule(before == null || user.canChangeLogin(before, db)) { "Your role does not allow this" }
         rule(user.admin || !u.admin) { "Your role does not allow this" }
         rule(!u.admin || u.role == Role.OWNER) { "An engineering admin has full access" }
         if (isNew) {
@@ -396,8 +397,9 @@ data class SaveUser(
         } else {
             rule(before != null) { "User not found" }
         }
+        rule(isNew || before == null || u.active == before.active || user.canRemoveUsers(db)) { "Your role does not allow this" }
         if (u.username == by) {
-            rule(u.active && u.role == Role.OWNER && u.admin == user.admin) { "You cannot remove your own owner access. Ask another owner" }
+            rule(u.active && u.role == Role.OWNER && u.admin == user.admin) { "You cannot remove your own owner access" }
         }
         val files = mutableMapOf<String, String>()
         if (newTechnician != null && newTechnician.id !in db.technicians) {
@@ -433,6 +435,7 @@ data class ResetPassword(
         if (target.password == null) return emptyMap()
         user.need(Action.MANAGE_USERS)
         rule(user.canSee(target)) { "User not found" }
+        rule(user.canChangeLogin(target, db)) { "Your role does not allow this" }
         rule(target.password == previous) { "${target.name} has just chosen a new password" }
         return mapOf(Folders.users.write(target.copy(password = null)))
     }
@@ -511,7 +514,7 @@ data class SetIdKey(override val id: String, override val by: String, override v
 
 /**
  * Removes a login for good. Records they made stay, with their name. Their open jobs go back to
- * "not assigned". Nobody can delete themselves, so an owner always remains when owners delete each other.
+ * "not assigned". Only the admin owner and the engineering admin may do this, and nobody can delete themselves.
  */
 @Serializable @SerialName("delete-user")
 data class DeleteUser(override val id: String, override val by: String, override val at: String, val username: String, val name: String) : Op() {
@@ -520,6 +523,7 @@ data class DeleteUser(override val id: String, override val by: String, override
         if (username !in db.users && username in db.formerUsers) return emptyMap()
         user.need(Action.MANAGE_USERS)
         rule(username != by) { "You cannot delete your own account" }
+        rule(user.canRemoveUsers(db)) { "Your role does not allow this" }
         val target = db.users[username]?.takeIf { user.canSee(it) } ?: throw RuleException("User not found")
         val files = mutableMapOf<String, String?>(
             Folders.users.path(username) to null,
@@ -533,6 +537,17 @@ data class DeleteUser(override val id: String, override val by: String, override
             for (r in db.requests.values) if (r.technicianId == technician.id && r.status == RequestStatus.PLACED) files += Folders.requests.write(r.copy(technicianId = null))
         }
         return files
+    }
+}
+
+/** The engineering admin chooses the one owner who may delete users. Null takes the right back. */
+@Serializable @SerialName("set-admin-owner")
+data class SetAdminOwner(override val id: String, override val by: String, override val at: String, val username: String?) : Op() {
+    override val summary get() = "Change who can remove users"
+    override fun run(db: Db, user: User): Map<String, String> {
+        user.need(Action.RUN_APP)
+        rule(username == null || db.users[username]?.isShopOwner == true) { "Choose an active owner" }
+        return mapOf(Folders.ADMIN_OWNER to PrettyJson.encodeToString(AdminOwner.serializer(), AdminOwner(username)) + "\n")
     }
 }
 

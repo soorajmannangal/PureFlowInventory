@@ -40,6 +40,7 @@ object Folders {
     const val TARGET = "data/target.json"
     const val SHOP = "data/shop.json"
     const val SETTINGS = "data/app.json"
+    const val ADMIN_OWNER = "data/admin-owner.json"
     const val MOVE = "data/move.json"
     const val COUNTERS = "data/counters.json"
 }
@@ -79,6 +80,9 @@ class Db(val files: Map<String, String>) {
     val counters: Counters
     val settings: AppSettings
     val move: Move?
+
+    /** Username of the admin owner, or null while none is chosen or the chosen person is no longer an active owner. */
+    val adminOwner: String?
 
     init {
         val bad = mutableListOf<String>()
@@ -129,6 +133,7 @@ class Db(val files: Map<String, String>) {
         counters = single(Folders.COUNTERS, Counters.serializer()) ?: Counters()
         settings = single(Folders.SETTINGS, AppSettings.serializer()) ?: AppSettings()
         move = single(Folders.MOVE, Move.serializer())
+        adminOwner = single(Folders.ADMIN_OWNER, AdminOwner.serializer())?.username?.takeIf { users[it]?.isShopOwner == true }
         unreadable = bad
     }
 

@@ -28,6 +28,9 @@ private val Role.about get() = when (this) {
 fun RoleChip(u: User) = if (u.admin) Chip(u.title, Tone.BAD, R.drawable.ic_shield) else Chip(u.role.label, u.role.tone, u.role.icon)
 
 @Composable
+private fun AdminOwnerChip(s: Session, u: User) { if (s.user.admin && s.db.adminOwner == u.username) Chip("Admin owner", Tone.WARN, R.drawable.ic_verified_user) }
+
+@Composable
 private fun StateChip(u: User) = when {
     !u.active -> Chip("Deactivated", Tone.BAD, R.drawable.ic_block)
     u.password == null -> Chip("No password yet", Tone.WARN, R.drawable.ic_schedule)
@@ -87,7 +90,7 @@ private fun PersonItem(s: Session, u: User, onClick: (() -> Unit)?) {
         u.name + if (u.username == s.user.username) " (you)" else "", p.phone.ifBlank { "Username ${u.username}" }, leading = { Avatar(u.name, 56.dp, p.photo) },
         end = { if (p.phone.isNotBlank() && u.username != s.user.username) CallButton(p.phone) else Chevron() },
         chips = {
-            RoleChip(u)
+            RoleChip(u); AdminOwnerChip(s, u)
             if (!u.active || u.password == null) StateChip(u)
             else {
                 ProfileChip(p)
@@ -98,20 +101,24 @@ private fun PersonItem(s: Session, u: User, onClick: (() -> Unit)?) {
     )
 }
 
-private enum class Ask { RESET, DEACTIVATE, DELETE }
+private enum class Ask { RESET, DEACTIVATE, DELETE, ADMIN_OWNER }
 
 @Composable
 fun UserScreen(s: Session, username: String, go: (String) -> Unit, back: () -> Unit) {
     if (!s.can(Action.MANAGE_USERS)) return OwnersOnly(back)
     val u = s.db.users[username]?.takeIf { s.user.canSee(it) }
     val self = username == s.user.username
+    val removes = s.user.canRemoveUsers(s.db)
+    val changes = u != null && s.user.canChangeLogin(u, s.db)
+    val adminOwner = s.db.users[s.db.adminOwner]
+    val isAdminOwner = adminOwner?.username == username
     var ask by remember { mutableStateOf<Ask?>(null) }
     fun save(change: User) = s.save(SaveUser(newId(), s.user.username, nowIso(), change, false)) {}
-    Page("User", back, actions = { if (u != null) IconButton({ go("user/$username/edit") }) { Ic(R.drawable.ic_edit, label = "Edit user") } }) { padding ->
+    Page("User", back, actions = { if (changes) IconButton({ go("user/$username/edit") }) { Ic(R.drawable.ic_edit, label = "Edit user") } }) { padding ->
         PageColumn(padding) {
             if (u == null) return@PageColumn Hint("User not found.")
             Panel {
-                Item(u.name, "Username ${u.username}", leading = { Avatar(u.name, 64.dp, s.db.profile(u.username).photo) }, chips = { RoleChip(u); StateChip(u) })
+                Item(u.name, "Username ${u.username}", leading = { Avatar(u.name, 64.dp, s.db.profile(u.username).photo) }, chips = { RoleChip(u); AdminOwnerChip(s, u); StateChip(u) })
                 Hint(if (u.admin) "Runs the app itself. Full access, and not shown to the shop's owners and staff." else u.role.about)
             }
             Panel {
@@ -128,21 +135,30 @@ fun UserScreen(s: Session, username: String, go: (String) -> Unit, back: () -> U
                 if (u.role != Role.OWNER) Item("Performance", "Results, open jobs and latest work", leading = { IconTile(R.drawable.ic_insights, Tone.GOOD) }, end = { Chevron() }) { go("team/$username") }
                 if (!u.admin) Item("See their home page", "What ${u.name} sees when opening PureFlow", leading = { IconTile(R.drawable.ic_visibility) }, end = { Chevron() }) { go("view-home/$username") }
             }
+            if (s.user.admin && u.isShopOwner) Panel("Admin owner") {
+                Hint(when {
+                    isAdminOwner -> "${u.name} is the only owner who can delete or deactivate users. The other owners are not told."
+                    adminOwner != null -> "${adminOwner.name} is the admin owner now. There can be only one."
+                    else -> "The admin owner is the only owner who can delete or deactivate users. Nobody is chosen yet, so only you can."
+                })
+                if (isAdminOwner) OutlinedButton({ ask = Ask.ADMIN_OWNER }, Modifier.fillMaxWidth(), enabled = !s.busy) { Text("Remove as admin owner") }
+                else Button({ ask = Ask.ADMIN_OWNER }, Modifier.fillMaxWidth(), enabled = !s.busy) { Text("Make admin owner") }
+            }
             if (u.active) Panel("Access") {
                 Item("Set up their phone", if (u.password == null) "Send or show their setup code" else "For a new or changed phone", leading = { IconTile(R.drawable.ic_qr_code_2) }, end = { Chevron() }) {
                     go("setup-code/$username")
                 }
                 if (self) Item("Change your password", "", leading = { IconTile(R.drawable.ic_lock_reset) }, end = { Chevron() }) { go("password") }
-                else if (u.password != null) Item("Reset password", "They choose a new one when they next open the app", leading = { IconTile(R.drawable.ic_lock_reset) }, end = { Chevron() }) { ask = Ask.RESET }
+                else if (u.password != null && changes) Item("Reset password", "They choose a new one when they next open the app", leading = { IconTile(R.drawable.ic_lock_reset) }, end = { Chevron() }) { ask = Ask.RESET }
             }
-            if (self) return@PageColumn Hint("This is your own login. Only another owner can change your role, deactivate or delete you.")
-            if (u.active) OutlinedButton({ ask = Ask.DEACTIVATE }, Modifier.fillMaxWidth(), enabled = !s.busy, colors = ButtonDefaults.outlinedButtonColors(contentColor = Tone.BAD.strong())) {
+            if (self) return@PageColumn Hint("This is your own login. You cannot change your own role.")
+            if (u.active) { if (removes) OutlinedButton({ ask = Ask.DEACTIVATE }, Modifier.fillMaxWidth(), enabled = !s.busy, colors = ButtonDefaults.outlinedButtonColors(contentColor = Tone.BAD.strong())) {
                 Text("Deactivate user")
-            } else {
+            } } else {
                 Panel { Hint("This login is switched off. Old requests and invoices keep the name. If you do not trust them with the shop's data, ask PureFlow support to replace the access key.") }
-                Button({ save(u.copy(active = true)) }, Modifier.fillMaxWidth(), enabled = !s.busy) { Text("Activate again") }
+                if (removes) Button({ save(u.copy(active = true)) }, Modifier.fillMaxWidth(), enabled = !s.busy) { Text("Activate again") }
             }
-            TextButton({ ask = Ask.DELETE }, Modifier.fillMaxWidth(), enabled = !s.busy, colors = ButtonDefaults.textButtonColors(contentColor = Tone.BAD.strong())) {
+            if (removes) TextButton({ ask = Ask.DELETE }, Modifier.fillMaxWidth(), enabled = !s.busy, colors = ButtonDefaults.textButtonColors(contentColor = Tone.BAD.strong())) {
                 Ic(R.drawable.ic_delete, 18.dp); Spacer(Modifier.width(8.dp)); Text("Delete user")
             }
         }
@@ -156,6 +172,12 @@ fun UserScreen(s: Session, username: String, go: (String) -> Unit, back: () -> U
         Ask.DEACTIVATE -> ConfirmDialog(
             "Deactivate ${u?.name}?", "PureFlow locks on their phone the next time it syncs. You can activate them again at any time.", "Deactivate", { ask = null },
         ) { ask = null; u?.let { save(it.copy(active = false)) } }
+        Ask.ADMIN_OWNER -> if (u != null) ConfirmDialog(
+            if (isAdminOwner) "Remove ${u.name} as admin owner?" else "Make ${u.name} the admin owner?",
+            if (isAdminOwner) "${u.name} stays an owner. Until you choose someone else, only you can delete or deactivate users."
+            else "${u.name} can delete and deactivate staff and other owners." + (adminOwner?.let { " ${it.name} can no longer do that." } ?: " Other owners cannot."),
+            if (isAdminOwner) "Remove" else "Make admin owner", { ask = null },
+        ) { ask = null; s.save(SetAdminOwner(newId(), s.user.username, nowIso(), if (isAdminOwner) null else username)) {} }
         Ask.DELETE -> if (u != null) {
             val jobs = s.db.requests.values.count { u.technicianId != null && it.technicianId == u.technicianId && it.status == RequestStatus.PLACED }
             val lastOwner = u.role == Role.OWNER && !u.admin && s.db.users.values.none { it.active && it.role == Role.OWNER && !it.admin && it.username != username }
@@ -164,6 +186,7 @@ fun UserScreen(s: Session, username: String, go: (String) -> Unit, back: () -> U
                 "Requests, invoices and messages keep their name.",
                 if (jobs == 0) null else if (jobs == 1) "1 open job goes back to Not assigned." else "$jobs open jobs go back to Not assigned.",
                 "This is the shop's last owner. Only you could add a new one.".takeIf { lastOwner },
+                "They are the admin owner. Choose a new one afterwards, or only you can remove users.".takeIf { isAdminOwner },
             ).joinToString("\n\n"), "Delete", { ask = null }) {
                 ask = null
                 s.save(DeleteUser(newId(), s.user.username, nowIso(), username, u.name), back)
@@ -185,7 +208,7 @@ fun UserFormScreen(s: Session, username: String?, newRole: String?, technicianId
     if (!s.can(Action.MANAGE_USERS)) return OwnersOnly(back)
     val opId = remember { newId() }
     val before = s.db.users[username]
-    if (before != null && !s.user.canSee(before)) return OwnersOnly(back)
+    if (before != null && !s.user.canChangeLogin(before, s.db)) return OwnersOnly(back)
     val isNew = username == null
     val start = remember { s.db.technicians[before?.technicianId ?: technicianId] }
     var name by remember { mutableStateOf(before?.name ?: start?.name ?: "") }
@@ -225,7 +248,7 @@ fun UserFormScreen(s: Session, username: String?, newRole: String?, technicianId
                 else Fact("Username", login)
             }
             Panel("What can they do?") {
-                if (self && !s.user.admin) Hint("You cannot change your own role. Ask another owner.")
+                if (self && !s.user.admin) Hint("You cannot change your own role.")
                 if (before?.admin == true) Hint("Engineering admin, with full access.") else for (r in Role.entries) Surface(
                     selected = role == r, onClick = { role = r }, enabled = !self, shape = RoundedCornerShape(16.dp),
                     color = if (role == r) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainer,
