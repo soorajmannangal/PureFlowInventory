@@ -1,7 +1,7 @@
 {
-  "versionCode": 13,
-  "versionName": "2.7.3",
-  "file": "pureflow-2.7.3.apk",
-  "sha256": "2ee52a8def19deba5fc4397517874751d19bd3793165ac10b7e478c2bf3b12fc",
-  "notes": "Pasting a setup code now always says what happened"
+  "versionCode": 14,
+  "versionName": "2.8.0",
+  "file": "pureflow-2.8.0.apk",
+  "sha256": "0ec10b5b03d0c1ab244147237313b118b1e9d118605b00b9832fbed860b43289",
+  "notes": "Payments and dues, PDF invoices with UPI QR, purifier records and AMC, day plan and job photos, parts prices, 11 owner reports, nightly backup, fingerprint lock and Malayalam"
 }
