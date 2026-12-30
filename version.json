@@ -1,7 +1,7 @@
 {
-  "versionCode": 14,
-  "versionName": "2.8.0",
-  "file": "pureflow-2.8.0.apk",
-  "sha256": "0ec10b5b03d0c1ab244147237313b118b1e9d118605b00b9832fbed860b43289",
-  "notes": "Payments and dues, PDF invoices with UPI QR, purifier records and AMC, day plan and job photos, parts prices, 11 owner reports, nightly backup, fingerprint lock and Malayalam"
+  "versionCode": 15,
+  "versionName": "2.8.1",
+  "file": "pureflow-2.8.1.apk",
+  "sha256": "f0edbbc83a9984ae664889472d78802c6807d6d5d245c1f652ffe5d9adc68e58",
+  "notes": "Improvements to the Users page"
 }
