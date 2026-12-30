@@ -30,12 +30,18 @@ sealed class Op {
     abstract val at: String
     abstract val summary: String
 
+    /** The engineering admin who did this while working as [by], or null. Kept in the history, never in the records. */
+    var helper: String? = null
+
+    fun helpedBy(username: String): Op = apply { helper = username }
+
     /** Returns the files to write, or an empty map if this op is already in [db]. */
     protected abstract fun run(db: Db, user: User): Map<String, String?>
 
     /** The files to write; a null text removes a file. */
     fun apply(db: Db): Map<String, String?> {
         val user = db.users[by]?.takeIf { it.active } ?: throw RuleException("Your login is no longer active")
+        rule(helper == null || db.users[helper]?.let { it.active && it.admin } == true) { "Only the engineering admin can work as someone else" }
         val reset = db.settings.resetAt
         rule(reset == null || Instant.parse(at) >= Instant.parse(reset)) { "The data was reset to zero after you entered this" }
         return run(db, user).filter { (path, text) -> db.files[path] != text }

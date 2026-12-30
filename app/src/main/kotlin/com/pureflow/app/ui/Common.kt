@@ -70,9 +70,22 @@ class Session(
     val phone: PhoneDesk = PhoneDesk(),
     /** How the last check for updates, or the last update, went. */
     val updateNote: String? = null,
+    /** The engineering admin, while they work as [user]. */
+    val helper: User? = null,
 ) {
     val db get() = sync.db
     fun can(action: Action) = user.can(action)
+
+    /**
+     * Everything [other] can do, on the engineering admin's phone. Saves count as [other]'s, and the history notes
+     * who did them. Private messages and the password stay out.
+     */
+    fun workingAs(other: User) = Session(
+        sync, other, busy, { op, done -> save(op.helpedBy(user.username), done) }, dismiss, refresh, {}, { _, _, _ -> }, version, update, installUpdate, checkForUpdate, shareApp,
+        setupCode, health, loadHealth, { quietly(it.helpedBy(user.username)) }, allowNotifications, storage = storage,
+        phone = PhoneDesk(phone.lang, phone.setLang, phone.locked, phone.setLock, phone.photo) { op, picture -> op.helpedBy(user.username); phone.addPhoto(op, picture) },
+        updateNote = updateNote, helper = user,
+    )
 
     /** The same data through another person's eyes, with nothing that could be saved or installed. */
     fun viewedAs(other: User) = Session(

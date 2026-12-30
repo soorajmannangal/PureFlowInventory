@@ -39,6 +39,7 @@ fun UnreadBadge(n: Int) {
 /** Conversations, then everyone else who can be written to. */
 @Composable
 fun MessagesScreen(s: Session, go: (String) -> Unit, back: () -> Unit) {
+    if (s.helper != null) return Page("Messages", back) { padding -> PageColumn(padding) { Hint("Messages are private.") } }
     LaunchedEffect(Unit) { s.allowNotifications() }
     val me = s.user
     val talks = remember(s.db, me) { s.db.conversations(me.username) }
@@ -83,6 +84,7 @@ private fun Ticks(s: Session, m: ChatMessage, tint: Color = MaterialTheme.colorS
 
 @Composable
 fun ChatScreen(s: Session, username: String, back: () -> Unit) {
+    if (s.helper != null) return Page("Messages", back) { padding -> PageColumn(padding) { Hint("Messages are private.") } }
     val me = s.user
     val other = s.db.person(username)?.takeIf { s.db.canMessage(me, it) || s.db.messages(me.username, username).isNotEmpty() }
         ?: return Page("Messages", back) { padding -> PageColumn(padding) { Hint("You cannot write to this person.") } }
@@ -143,7 +145,7 @@ private fun Bubble(s: Session, m: ChatMessage) {
 /** On the home page, for messages that have not been opened. */
 @Composable
 fun NewMessages(s: Session, go: (String) -> Unit) {
-    if (s.viewing) return
+    if (s.viewing || s.helper != null) return
     for (c in s.db.conversations(s.user.username).filter { it.unread > 0 }.take(2)) Panel(onClick = { go("chat/${c.with.username}") }) {
         val name = s.db.personName(c.with.username, s.user)
         Item(name, c.last.text, leading = { Avatar(name, 44.dp, s.photoOf(c.with)) }, end = { UnreadBadge(c.unread) })
@@ -153,7 +155,7 @@ fun NewMessages(s: Session, go: (String) -> Unit) {
 /** The way into messages from the header of the home page. */
 @Composable
 fun MessagesButton(s: Session, go: (String) -> Unit) {
-    if (s.viewing) return
+    if (s.viewing || s.helper != null) return
     val n = remember(s.db, s.user) { s.db.unreadMessages(s.user.username).size }
     BadgedBox({ UnreadBadge(n) }) {
         Surface({ go("messages") }, Modifier.size(44.dp), shape = CircleShape, color = Color.White.copy(alpha = 0.16f), contentColor = OnHeader) {

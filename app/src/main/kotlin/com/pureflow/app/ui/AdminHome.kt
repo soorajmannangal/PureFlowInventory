@@ -59,7 +59,7 @@ fun AdminHome(s: Session, go: (String) -> Unit) {
     val work = remember(h) { h?.work() }
     val phones = s.db.devices.values
     val crashes = s.db.recentCrashes()
-    val activeToday = (phones.filter { localDay(it.lastSeen) == today }.map { it.username } + work.orEmpty().filter { it.day() == today }.map { it.by }).filter { it in s.db.users }.toSet().size
+    val activeToday = (phones.filter { localDay(it.lastSeen) == today }.map { it.username } + work.orEmpty().filter { it.day() == today }.map { it.doneBy }).filter { it in s.db.users }.toSet().size
     HomePage(s, go, listOf("People active today" to "$activeToday", "Saves today" to (work?.count { it.day() == today }?.toString() ?: "…"))) {
         QuickGrid(go, listOf(
             Shortcut("Users", R.drawable.ic_groups, "users"), Shortcut("Activity", R.drawable.ic_history, "activity"), Shortcut("Phones", R.drawable.ic_phone_android, "phones"),
@@ -87,7 +87,7 @@ fun AdminHome(s: Session, go: (String) -> Unit) {
         }
         Panel("Who uses PureFlow") {
             Hint("Saves in the last $DAYS days")
-            val counts = work.orEmpty().groupingBy { it.by }.eachCount()
+            val counts = work.orEmpty().groupingBy { it.doneBy }.eachCount()
             val people = s.db.users.values.filter { it.active }.sortedByDescending { counts[it.username] ?: 0 }
             val most = maxOf(counts.values.maxOrNull() ?: 0, 1)
             for (u in people.take(6)) Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -117,7 +117,7 @@ fun ActivityScreen(s: Session, back: (() -> Unit)?) {
             val shown = work.filter { who == null || it.by == who }
             if (h != null && shown.isEmpty()) item { Empty(R.drawable.ic_history, "Nothing yet", "Saves show up here as people work.") }
             items(shown) { save ->
-                Panel { Item(save.what, "${s.db.personName(save.by, s.user)}, ${time(save.at.toString())}", leading = { Avatar(s.db.personName(save.by, s.user), 40.dp, s.db.profile(save.by).photo) }) }
+                Panel { Item(save.what, "${s.db.personName(save.by, s.user)}, ${time(save.at.toString())}" + save.helper?.let { ", done by ${s.db.personName(it, s.user)}" }.orEmpty(), leading = { Avatar(s.db.personName(save.by, s.user), 40.dp, s.db.profile(save.by).photo) }) }
             }
         }
     }

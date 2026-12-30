@@ -94,7 +94,7 @@ fun TeamMemberScreen(s: Session, key: String, go: (String) -> Unit, back: () -> 
     Page(u.name, back, u.title) { padding ->
         PageColumn(padding) {
             FilledTonalButton({ go("view-home/$key") }, Modifier.fillMaxWidth().heightIn(min = 52.dp)) {
-                Ic(R.drawable.ic_visibility, 18.dp); Spacer(Modifier.width(8.dp)); Text("See their home page")
+                Ic(R.drawable.ic_visibility, 18.dp); Spacer(Modifier.width(8.dp)); Text(if (s.user.admin && s.db.users[key]?.active == true) "Work as ${u.name}" else "See their home page")
             }
             Choices(TeamSpan.entries, span, { it.label }) { span = it }
             Panel("Results") {
@@ -122,7 +122,7 @@ fun TeamMemberScreen(s: Session, key: String, go: (String) -> Unit, back: () -> 
                 val saves = s.health?.saves?.filter { it.by == key && it.isWork }
                 if (saves == null) Hint(if (s.sync.offline) "Connect to the internet to see this." else "Loading")
                 else if (saves.isEmpty()) Hint("Nothing saved in the last 14 days.")
-                for (save in saves.orEmpty().take(10)) Item(save.what, time(save.at.toString()), leading = { IconTile(R.drawable.ic_history, Tone.QUIET, 36.dp) })
+                for (save in saves.orEmpty().take(10)) Item(save.what, time(save.at.toString()) + save.helper?.let { ", done by ${s.db.personName(it, s.user)}" }.orEmpty(), leading = { IconTile(R.drawable.ic_history, Tone.QUIET, 36.dp) })
             }
         }
     }

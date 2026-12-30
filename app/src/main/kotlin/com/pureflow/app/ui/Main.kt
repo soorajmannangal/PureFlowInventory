@@ -1,10 +1,13 @@
 package com.pureflow.app.ui
 
+import androidx.activity.compose.BackHandler
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
@@ -26,6 +29,21 @@ private fun tabsFor(user: User) =
 
 @Composable
 fun MainScreen(s: Session, snackbar: SnackbarHostState, start: String = Tab.HOME.route, openPage: String? = null, onPageOpened: () -> Unit = {}) {
+    // The engineering admin can work as anyone else. Their own pages wait underneath, and come back as they were.
+    var workingAs by rememberSaveable { mutableStateOf<String?>(null) }
+    val other = s.db.users[workingAs]?.takeIf { s.user.admin && it.active && !it.admin }
+    val frames = rememberSaveableStateHolder()
+    val stop = { workingAs?.let(frames::removeState); workingAs = null }
+    LaunchedEffect(openPage, other == null) { if (openPage != null || other == null) stop() }
+    if (other == null) frames.SaveableStateProvider("") {
+        Pages(s, snackbar, start, openPage, onPageOpened, { key -> s.user.admin && s.db.users[key]?.active == true && key != s.user.username && true.also { workingAs = key } })
+    } else frames.SaveableStateProvider(other.username) { Pages(s.workingAs(other), snackbar, Tab.HOME.route, null, {}, { false }, stop) }
+}
+
+/** [workAs] returns false when that person's home page can only be looked at. */
+@Composable
+private fun Pages(s: Session, snackbar: SnackbarHostState, start: String, openPage: String?, onPageOpened: () -> Unit, workAs: (String) -> Boolean, stop: (() -> Unit)? = null) {
+    BackHandler(stop != null) { stop?.invoke() }
     val nav = rememberNavController()
     val tabs = tabsFor(s.user)
     val route = nav.currentBackStackEntryAsState().value?.destination?.route
@@ -35,7 +53,7 @@ fun MainScreen(s: Session, snackbar: SnackbarHostState, start: String = Tab.HOME
             launchSingleTop = true; restoreState = true
         }
     }
-    val go: (String) -> Unit = { to -> if (tabs.any { it.route == to }) openTab(to) else nav.navigate(to) { launchSingleTop = true } }
+    val go: (String) -> Unit = { to -> if (to.startsWith("view-home/") && workAs(to.substringAfter('/'))) Unit else if (tabs.any { it.route == to }) openTab(to) else nav.navigate(to) { launchSingleTop = true } }
     val back: () -> Unit = { nav.popBackStack() }
     // The same page is a tab for some roles, and opens from More for others.
     fun backUnless(tab: Tab) = back.takeIf { tab !in tabs }
@@ -43,13 +61,22 @@ fun MainScreen(s: Session, snackbar: SnackbarHostState, start: String = Tab.HOME
     Scaffold(
         snackbarHost = { SnackbarHost(snackbar) },
         bottomBar = {
-            if (tabs.any { it.route == route }) NavigationBar(containerColor = MaterialTheme.colorScheme.surfaceContainerLowest) {
+            val hasTabs = tabs.any { it.route == route }
+            Column {
+            if (stop != null) Surface(color = Tone.WARN.soft(), contentColor = Tone.WARN.strong()) {
+                Row((if (hasTabs) Modifier else Modifier.navigationBarsPadding()).fillMaxWidth().padding(start = 16.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text("Working as ${s.user.name}", Modifier.weight(1f), style = MaterialTheme.typography.labelLarge)
+                    TextButton(stop, colors = ButtonDefaults.textButtonColors(contentColor = Tone.WARN.strong())) { Text("Stop") }
+                }
+            }
+            if (hasTabs) NavigationBar(containerColor = MaterialTheme.colorScheme.surfaceContainerLowest) {
                 for (tab in tabs) NavigationBarItem(
                     selected = route == tab.route,
                     onClick = { openTab(tab.route) },
                     icon = { Ic(tab.icon) },
                     label = { Text(tab.label) },
                 )
+            }
             }
         },
         contentWindowInsets = WindowInsets.navigationBars,

@@ -89,7 +89,8 @@ class ScreensTest {
             listOf(InvoiceLine("w2", "p1", 1, 125_000), InvoiceLine("w1", amountPaise = 30_050)), "Paid in cash"))
     }
 
-    private fun apply(op: Op) { db = db.with(op.apply(db)) }
+    private var lastOp: Op? = null
+    private fun apply(op: Op) { lastOp = op; db = db.with(op.apply(db)) }
 
     private fun session(username: String, pending: List<Op> = emptyList(), offline: Boolean = false, update: UpdateState? = null, note: String? = null, check: () -> Unit = {}) =
         Session(SyncState(db, true, pending, emptyList(), offline = offline), db.users.getValue(username), false,
@@ -476,6 +477,20 @@ class ScreensTest {
     @Test fun `viewing a home page never shows that person's messages`() {
         apply(SendMessage("m", "meera", at, "kiran", "Private words"))
         show("sooraj", "view-home/kiran"); rule.onNodeWithText("Your open jobs").assertExists(); rule.onNodeWithText("Private words").assertDoesNotExist()
+    }
+
+    @Test fun `the engineering admin works as an owner and comes back`() {
+        apply(SendMessage("m", "meera", at, "sooraj", "Private words"))
+        show("dev", "users"); tap("Sooraj"); rule.onNodeWithText("Work as Sooraj").performScrollTo(); shot("work-as-button"); tap("Work as Sooraj")
+        rule.onNodeWithText("Working as Sooraj").assertIsDisplayed(); rule.onNodeWithText("Private words").assertDoesNotExist(); shot("work-as-home")
+        rule.onAllNodesWithText("Reports").onFirst().performClick(); rule.waitForIdle(); rule.onNodeWithText("12 months").assertExists(); rule.onNodeWithText("Working as Sooraj").assertIsDisplayed(); shot("work-as-report")
+        rule.onNodeWithContentDescription("Back").performClick(); rule.waitForIdle()
+        tap("More"); for (hidden in listOf("Messages", "Sign out", "Change password", "Phones")) rule.onNodeWithText(hidden).assertDoesNotExist()
+        tap("Brands"); tap("New brand"); type("Name", "Zen"); tap("Save"); assertNull(lastError); assertTrue(db.brands.values.any { it.name == "Zen" })
+        lastOp!!.let { assertEquals("sooraj", it.by); assertEquals("dev", it.helper) }
+        tap("Stop"); rule.onNodeWithText("Working as Sooraj").assertDoesNotExist(); rule.onNodeWithText("Work as Sooraj").assertExists()
+        rule.onNodeWithContentDescription("Back").performClick(); rule.waitForIdle(); shot("work-as-back"); rule.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Kiran")); tap("Kiran"); tap("Work as Kiran"); rule.onNodeWithText("Your open jobs").assertExists()
+        tap("Finish and create invoice"); rule.onNodeWithText("Working as Kiran").assertExists(); rule.onNodeWithText("Your open jobs").assertDoesNotExist(); shot("work-as-invoice")
     }
 
     @Test fun `a technician cannot open the team pages`() { show("kiran", "view-home/meera"); rule.onNodeWithText("Only owners can see how the team is doing.").assertExists() }

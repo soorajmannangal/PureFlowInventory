@@ -44,7 +44,7 @@ fun MoreScreen(s: Session, go: (String) -> Unit) {
                     RoleChip(s.user); ProfileChip(mine)
                 }) { go("profile/${s.user.username}") }
             }
-            Panel {
+            if (s.helper == null) Panel {
                 Item("Messages", "Write to the others who use PureFlow", leading = { IconTile(R.drawable.ic_chat, Tone.GOOD, 40.dp) }, end = { UnreadBadge(s.db.unreadMessages(s.user.username).size); Chevron() }) { go("messages") }
             }
             group(
@@ -83,7 +83,7 @@ fun MoreScreen(s: Session, go: (String) -> Unit) {
                 "This app",
                 Entry(R.drawable.ic_notes, "Language / ഭാഷ", (s.phone.lang ?: Lang.ENGLISH).label) { s.phone.setLang(if (s.phone.lang == Lang.MALAYALAM) Lang.ENGLISH else Lang.MALAYALAM) },
                 s.phone.locked?.let { on -> Entry(R.drawable.ic_lock, "Fingerprint lock", if (on) "On. Tap to turn it off" else "Off. Tap to turn it on") { s.phone.setLock(!on) } },
-                Entry(R.drawable.ic_lock_reset, "Change password", "") { go("password") },
+                Entry(R.drawable.ic_lock_reset, "Change password", "") { go("password") }.takeIf { s.helper == null },
                 Entry(R.drawable.ic_share, "Share the app", "Send PureFlow to another phone", onClick = s.shareApp),
                 Entry(
                     R.drawable.ic_system_update, "Check for updates", s.updateNote ?: "You have version ${s.version}",
@@ -94,7 +94,7 @@ fun MoreScreen(s: Session, go: (String) -> Unit) {
                         Box(Modifier.bringIntoViewRequester(view)) { UpdateSteps(s) }
                     },
                 ) { asked = true; s.checkForUpdate() },
-                Entry(R.drawable.ic_logout, "Sign out", "") { leaving = true },
+                Entry(R.drawable.ic_logout, "Sign out", "") { leaving = true }.takeIf { s.helper == null },
             )
         }
     }

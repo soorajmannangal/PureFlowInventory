@@ -49,9 +49,14 @@ interface Remote {
 data class Version(val commit: String, val at: Instant)
 
 /** One save, as GitHub's history recorded it. */
-data class Save(val at: Instant, val by: String, val what: String) {
+data class Save(val at: Instant, val by: String, val what: String, /** The engineering admin, if they did this while working as [by]. */ val helper: String? = null) {
+    /** Who really held the phone. */
+    val doneBy: String get() = helper ?: by
+
     /** False for phone reports and messages, which say nothing about the shop's work. */
     val isWork: Boolean get() = what !in setOf(CheckIn.SUMMARY, SendMessage.SUMMARY, ReadMessages.SUMMARY, Move.COPY, Move.MOVE, Move.NEW_KEY, Backups.RESTORE)
+
+    companion object { const val HELPER = "Done by: " }
 }
 
 /** [left] of [limit] requests remain this hour, shared by every phone. */
@@ -217,7 +222,8 @@ class GitHubRemote(
                 val commit = entry.jsonObject.obj("commit")
                 val author = commit.obj("author")
                 val by = author.text("name")
-                add(Save(Instant.parse(author.text("date")), by, commit.text("message").lineSequence().first().removeSuffix(" ($by)")))
+                val message = commit.text("message").lines()
+                add(Save(Instant.parse(author.text("date")), by, message.first().removeSuffix(" ($by)"), message.drop(1).firstOrNull { it.startsWith(Save.HELPER) }?.removePrefix(Save.HELPER)?.trim()))
             }
             if (batch.size < 100) break
         }

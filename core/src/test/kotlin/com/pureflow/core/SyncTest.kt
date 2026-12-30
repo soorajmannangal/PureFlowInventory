@@ -118,6 +118,12 @@ class SyncTest {
         assertEquals("വെള്ളം ചോരുന്നു \"₹50\"", b.state.value.db.requests.values.single().details)
     }
 
+    @Test fun `the history says who worked as someone else`() = runBlocking {
+        val p = phone(); p.sync(); p.submit(AdjustStock(id(), "office", AT, "p1", 1).helpedBy("admin")); p.submit(AdjustStock(id(), "office", AT, "p1", 1))
+        val (own, helped) = hub.remote().history(java.time.Instant.EPOCH).filter { it.by == "office" }.take(2)
+        assertEquals(own.what, helped.what); assertNull(own.helper); assertEquals("admin", helped.helper); assertEquals("admin", helped.doneBy); assertTrue(helped.isWork)
+    }
+
     @Test fun `reset removes the files on GitHub and refuses saves made before it`() = runBlocking {
         val office = phone(); val admin = phone(); office.sync(); admin.sync()
         val later = java.time.Instant.parse(AT).plusSeconds(60).toString()

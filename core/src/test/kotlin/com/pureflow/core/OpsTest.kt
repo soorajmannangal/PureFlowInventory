@@ -277,6 +277,16 @@ class OpsTest {
         run(SetAdminOwner(id(), "admin", AT, null)); assertNull(db.adminOwner)
     }
 
+    @Test fun `the engineering admin can work as someone else, with that person's rights and a trace`() {
+        val op = invoice().helpedBy("admin"); run(op); assertEquals(op.by, db.invoices.getValue(op.id).createdBy)
+        assertFalse(db.files.getValue(Folders.invoices.path(op.id)).contains("admin"))
+        assertContains(refused(invoice().helpedBy("owner")), "Only the engineering admin")
+        assertContains(refused(AdjustStock(id(), "kiran", AT, "p1", 1).helpedBy("admin")), "role")
+        val json = kotlinx.serialization.json.Json { ignoreUnknownKeys = true }
+        val text = json.encodeToString(Op.serializer(), op); assertEquals("admin", json.decodeFromString(Op.serializer(), text).helper)
+        assertNull(json.decodeFromString(Op.serializer(), json.encodeToString(Op.serializer(), invoice())).helper)
+    }
+
     @Test fun `a phone reports only for its own user`() {
         fun d(u: String) = Device("d1", u, "2.4.0", 6, "Pixel", "16", AT)
         run(CheckIn(id(), "kiran", AT, d("kiran"))); assertEquals("kiran", db.devices.getValue("d1").username)

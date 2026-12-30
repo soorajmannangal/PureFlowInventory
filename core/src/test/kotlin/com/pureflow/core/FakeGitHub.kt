@@ -94,7 +94,7 @@ class FakeGitHub(private val dir: File, seed: Map<String, String>?, private val 
                 x.sendResponseHeaders(200, out.size().toLong()); x.responseBody.use { it.write(out.toByteArray()) }
             }
             path == "/commits" -> {
-                val rows = git("log", "--format=%an%x09%aI%x09%s%x09%H", "main").lines().map { row ->
+                val rows = git("log", "--format=%an%x09%aI%x09%B%x09%H%x00", "main").split("\u0000").map { it.trim() }.filter { it.isNotEmpty() }.map { row ->
                     val (name, date, message, sha) = row.split("\t")
                     buildJsonObject { put("sha", sha); put("commit", buildJsonObject { put("message", message); put("author", buildJsonObject { put("name", name); put("date", date) }) }) }
                 }

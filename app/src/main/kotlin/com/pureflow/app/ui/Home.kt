@@ -196,7 +196,7 @@ private fun TodayPlan(s: Session, go: (String) -> Unit) {
 /** Shown to technicians until they have chosen a language on this phone. */
 @Composable
 private fun LanguagePrompt(s: Session) {
-    if (s.viewing || s.phone.lang != null) return
+    if (s.viewing || s.helper != null || s.phone.lang != null) return
     Panel("Language / ഭാഷ") { Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { for (l in Lang.entries) FilledTonalButton({ s.phone.setLang(l) }, Modifier.weight(1f)) { PlainText(l.label) } } }
 }
 

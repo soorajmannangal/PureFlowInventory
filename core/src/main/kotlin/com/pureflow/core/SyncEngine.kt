@@ -260,7 +260,7 @@ class SyncEngine(
                 return
             }
             try {
-                val saved = remote.commit(base, changes, "${op.summary} (${op.by})", op.by)
+                val saved = remote.commit(base, changes, "${op.summary} (${op.by})" + op.helper?.let { "\n\n${Save.HELPER}$it" }.orEmpty(), op.by)
                 change { it.copy(snapshot = saved, pending = it.pending - op) }
                 return
             } catch (e: ConflictException) {
