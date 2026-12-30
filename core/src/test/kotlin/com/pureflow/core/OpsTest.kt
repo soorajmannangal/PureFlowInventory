@@ -139,7 +139,7 @@ class OpsTest {
     @Test fun `a later visit settles an overdue service`() {
         val old = invoice().copy(date = "2026-01-10", nextServiceDate = "2026-07-10"); run(old)
         val today = java.time.LocalDate.parse("2026-12-27")
-        assertEquals(listOf(old.id), db.servicesOverdue(today).map { it.id })
+        assertEquals(listOf(old.id), db.servicesOverdue(today).map { it.invoice.id })
         run(invoice().copy(date = "2026-08-01", nextServiceDate = "2027-02-01"))
         assertEquals(emptyList(), db.servicesOverdue(today))
     }

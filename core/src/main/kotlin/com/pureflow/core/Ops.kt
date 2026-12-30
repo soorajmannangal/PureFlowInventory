@@ -42,11 +42,11 @@ sealed class Op {
     }
 }
 
-private fun rule(ok: Boolean, message: () -> String) { if (!ok) throw RuleException(message()) }
-private fun User.need(action: Action) = rule(can(action)) { "Your role does not allow this" }
-private fun name(text: String, what: String): String =
+internal fun rule(ok: Boolean, message: () -> String) { if (!ok) throw RuleException(message()) }
+internal fun User.need(action: Action) = rule(can(action)) { "Your role does not allow this" }
+internal fun name(text: String, what: String): String =
     text.trim().also { rule(it.isNotEmpty()) { "Enter the $what" } }
-private fun <T> unique(all: Collection<T>, id: String, name: String, what: String, idOf: (T) -> String, nameOf: (T) -> String) =
+internal fun <T> unique(all: Collection<T>, id: String, name: String, what: String, idOf: (T) -> String, nameOf: (T) -> String) =
     rule(all.none { idOf(it) != id && nameOf(it).trim().equals(name, ignoreCase = true) }) { "$what \"$name\" already exists" }
 
 private fun resolveCustomer(db: Db, opId: String, customerId: String?, new: NewCustomer?): Pair<Customer, Map<String, String>> {
@@ -108,7 +108,11 @@ data class SaveWorkType(override val id: String, override val by: String, overri
 
 /** Creates or edits a part. [openingQty] is recorded as a movement, and only for a new part. */
 @Serializable @SerialName("save-part")
-data class SavePart(override val id: String, override val by: String, override val at: String, val part: Part, val openingQty: Int = 0) : Op() {
+data class SavePart(
+    override val id: String, override val by: String, override val at: String, val part: Part, val openingQty: Int = 0,
+    /** Null leaves the prices as they are. */
+    val price: PartPrice? = null,
+) : Op() {
     override val summary get() = "Save part ${part.name}"
     override fun run(db: Db, user: User): Map<String, String> {
         user.need(Action.EDIT_LISTS)
@@ -116,8 +120,11 @@ data class SavePart(override val id: String, override val by: String, override v
         rule(part.lowStockAt >= 0) { "Low-stock level cannot be below zero" }
         val p = part.copy(name = name(part.name, "part name"))
         unique(db.parts.values, p.id, p.name, "Part", Part::id, Part::name)
-        val opening = Movement(id, p.id, openingQty, "Opening stock", by, at)
-        return mapOf(Folders.parts.write(p)) +
+        val price = price?.copy(partId = p.id, gstCode = price.gstCode.trim())
+        rule((price?.costPaise ?: 0) >= 0 && (price?.salePaise ?: 0) >= 0) { "Prices cannot be below zero" }
+        rule(price?.supplierId == null || price.supplierId in db.suppliers) { "Supplier not found" }
+        val opening = Movement(id, p.id, openingQty, "Opening stock", by, at, unitCostPaise = price?.costPaise)
+        return mapOf(Folders.parts.write(p)) + (if (price != null) mapOf(Folders.partPrices.write(price)) else emptyMap()) +
             if (p.id !in db.parts && openingQty > 0) mapOf(Folders.movements.write(opening)) else emptyMap()
     }
 }
@@ -126,6 +133,8 @@ data class SavePart(override val id: String, override val by: String, override v
 data class AdjustStock(
     override val id: String, override val by: String, override val at: String,
     val partId: String, val change: Int, val reason: String = "",
+    /** What one piece cost, when this was a purchase. It becomes the part's purchase price. */
+    val unitCostPaise: Long? = null, val supplierId: String? = null,
 ) : Op() {
     override val summary get() = "Change stock by $change"
     override fun run(db: Db, user: User): Map<String, String> {
@@ -133,10 +142,20 @@ data class AdjustStock(
         user.need(Action.CHANGE_STOCK)
         val part = db.parts[partId] ?: throw RuleException("Part not found")
         rule(change != 0) { "Enter a quantity to add or remove" }
-        val have = db.stock(partId)
+        val have = db.stockAt(partId, null)
         rule(have.toLong() + change >= 0) { "Only $have of ${part.name} in stock" }
         rule(have.toLong() + change <= 1_000_000) { "That quantity is too large" }
-        return mapOf(Folders.movements.write(Movement(id, partId, change, reason.trim().ifEmpty { "Manual change" }, by, at)))
+        rule((unitCostPaise ?: 0) >= 0) { "Prices cannot be below zero" }
+        rule(supplierId == null || supplierId in db.suppliers) { "Supplier not found" }
+        val bought = change > 0 && (unitCostPaise != null || supplierId != null)
+        val why = reason.trim().ifEmpty { if (bought) "Purchase" else "Manual change" }
+        return buildMap {
+            this += Folders.movements.write(Movement(id, partId, change, why, by, at, unitCostPaise = unitCostPaise, supplierId = supplierId))
+            if (bought) {
+                val price = db.partPrices[partId] ?: PartPrice(partId)
+                this += Folders.partPrices.write(price.copy(costPaise = unitCostPaise ?: price.costPaise, supplierId = supplierId ?: price.supplierId))
+            }
+        }
     }
 }
 
@@ -146,6 +165,10 @@ data class CreateRequest(
     val customerId: String? = null, val newCustomer: NewCustomer? = null,
     val brandId: String, val modelId: String, val details: String, val underWarranty: Boolean,
     val requestDate: String, val technicianId: String? = null,
+    val purifierId: String? = null,
+    /** Also notes the purifier under the customer, unless one of this model is already there. */
+    val addPurifier: Boolean = false,
+    val visitDate: String? = null, val visitTime: String? = null,
 ) : Op() {
     override val summary get() = "New service request"
     override fun run(db: Db, user: User): Map<String, String> {
@@ -159,14 +182,18 @@ data class CreateRequest(
         val (customer, files) = resolveCustomer(db, id, customerId, newCustomer)
         // A technician's own request is their job; an accountant or owner can reassign it.
         val assignee = technicianId ?: user.technicianId.takeIf { user.role == Role.TECHNICIAN }
-        return files + Folders.requests.write(
+        rule(purifierId == null || db.purifiers[purifierId]?.customerId == customer.id) { "That purifier belongs to another customer" }
+        val known = purifierId ?: db.purifiersOf(customer.id).firstOrNull { it.active && it.modelId == modelId }?.id
+        val added = if (known == null && addPurifier) Purifier(id, customer.id, brandId, modelId, createdBy = by, createdAt = at) else null
+        val request = Folders.requests.write(
             ServiceRequest(id, customer.id, brandId, modelId, details.trim(), underWarranty, requestDate,
-                technicianId = assignee, createdBy = by, createdAt = at),
+                technicianId = assignee, createdBy = by, createdAt = at, purifierId = purifierId ?: added?.id),
         )
+        return files + request + (if (added == null) emptyMap() else mapOf(Folders.purifiers.write(added))) + if (visitDate == null) emptyMap() else mapOf(Folders.jobs.write(Job(id, visitDate, visitTime, by = by, at = at)))
     }
 }
 
-private fun openRequest(db: Db, id: String): ServiceRequest {
+internal fun openRequest(db: Db, id: String): ServiceRequest {
     val r = db.requests[id] ?: throw RuleException("Request not found")
     rule(r.status == RequestStatus.PLACED) { "This request is already ${r.status.label.lowercase()}" }
     return r
@@ -250,6 +277,9 @@ data class CreateInvoice(
     val requestId: String? = null, val technicianId: String,
     val date: String, val nextServiceDate: String,
     val lines: List<InvoiceLine>, val notes: String = "",
+    val purifierId: String? = null, val amcId: String? = null,
+    /** Money received on the spot. */
+    val paidPaise: Long = 0, val payMethod: PayMethod = PayMethod.CASH,
 ) : Op() {
     override val summary get() = "New invoice"
     override fun run(db: Db, user: User): Map<String, String> {
@@ -272,24 +302,37 @@ data class CreateInvoice(
         }
         val used = lines.filter { it.partId != null }.groupBy { it.partId!! }.mapValues { (_, l) -> l.sumOf { it.qty.toLong() } }
         for ((partId, qty) in used) {
-            val have = db.stock(partId)
+            val have = db.stockFor(partId, technicianId)
             rule(qty <= have) { "Only $have of ${db.parts.getValue(partId).name} left in stock" }
         }
         val (customer, files) = resolveCustomer(db, id, customerId ?: request?.customerId, newCustomer)
         rule(request == null || request.customerId == customer.id) { "That request belongs to another customer" }
+        val purifier = purifierId ?: request?.let(db::purifierOf)?.id
+        rule(purifier == null || db.purifiers[purifier]?.customerId == customer.id) { "That purifier belongs to another customer" }
+        rule(amcId == null || db.amcs[amcId]?.customerId == customer.id) { "That AMC belongs to another customer" }
+        val total = lines.sumOf { it.amountPaise }
+        rule(paidPaise in 0..total) { "The payment is more than the invoice" }
 
         val number = db.nextInvoiceNumber
         val invoice = Invoice(id, number, date, customer.id, requestId, technicianId, nextServiceDate,
-            lines.map { if (it.partId == null) it.copy(qty = 0) else it }, notes.trim(), by, at)
+            lines.map { if (it.partId == null) it.copy(qty = 0) else it }, notes.trim(), by, at,
+            purifierId = purifier, amcId = amcId, gstRate = db.shop.chargedRate)
         return buildMap {
             putAll(files)
             this += Folders.invoices.write(invoice)
             put(Folders.COUNTERS, PrettyJson.encodeToString(Counters.serializer(), Counters(number)) + "\n")
             for ((partId, qty) in used) {
-                this += Folders.movements.write(
-                    Movement("$id-$partId", partId, -qty.toInt(), "Used on ${invoice.label}", by, at, id),
-                )
+                val bag = minOf(qty.toInt(), db.stockAt(partId, technicianId).coerceAtLeast(0))
+                val shelf = qty.toInt() - bag
+                fun used(suffix: String, n: Int, from: String?) {
+                    if (n > 0) this += Folders.movements.write(
+                        Movement("$id-$partId$suffix", partId, -n, "Used on ${invoice.label}", by, at, id, from, db.partPrices[partId]?.costPaise),
+                    )
+                }
+                used("", shelf, null)
+                used("-bag", bag, technicianId)
             }
+            if (paidPaise > 0) this += Folders.payments.write(newPayment(user, "$id-paid", invoice, paidPaise, payMethod, date, "", null, at))
             if (request != null) {
                 this += Folders.requests.write(
                     request.copy(status = RequestStatus.RESOLVED, resolvedAt = at, invoiceId = id, technicianId = technicianId),
@@ -311,12 +354,16 @@ data class CancelInvoice(
         if (invoice.cancelledAt == at) return emptyMap()
         user.need(Action.CANCEL_INVOICE)
         rule(invoice.cancelledAt == null) { "This invoice is already cancelled" }
+        rule(db.paidPaise(invoice) == 0L) { "Cancel its payments first" }
+        val contract = db.amcs.values.firstOrNull { it.invoiceId == invoiceId }
+        rule(contract == null || db.visitsDone(contract) == 0) { "Visits were already made under this AMC" }
         val why = name(reason, "reason")
         return buildMap {
             this += Folders.invoices.write(invoice.copy(cancelledAt = at, cancelReason = why))
             for (m in db.movements.values.filter { it.invoiceId == invoiceId }) {
+                val suffix = if (m.technicianId == null) "" else "-bag"
                 this += Folders.movements.write(
-                    Movement("$id-${m.partId}", m.partId, -m.qty, "Returned from ${invoice.label}", by, at, invoiceId),
+                    Movement("$id-${m.partId}$suffix", m.partId, -m.qty, "Returned from ${invoice.label}", by, at, invoiceId, m.technicianId, m.unitCostPaise),
                 )
             }
             invoice.requestId?.let { db.requests[it] }?.let {
@@ -557,12 +604,13 @@ data class ResetData(
         if (db.settings.resetId == id) return emptyMap()
         user.need(Action.RUN_APP)
         rule(db.settings.testMode) { "Turn test mode on first" }
-        val saved = db.requests.values.map { it.createdAt } + db.invoices.values.map { it.createdAt } + db.inquiries.values.map { it.createdAt } + db.movements.values.map { it.at }
+        val saved = db.requests.values.map { it.createdAt } + db.invoices.values.map { it.createdAt } + db.inquiries.values.map { it.createdAt } + db.movements.values.map { it.at } + db.payments.values.map { it.createdAt } + db.purifiers.values.map { it.createdAt }
         rule(saved.none { Instant.parse(it) > Instant.parse(at) }) { "Someone has just saved something new. Check it, then reset again" }
         val linked = db.users.values.mapNotNull { it.technicianId }.toSet()
         val folders = buildList<Folder<*>> {
-            addAll(listOf(Folders.customers, Folders.requests, Folders.inquiries, Folders.invoices, Folders.movements, Folders.chats))
-            if (lists) addAll(listOf(Folders.parts, Folders.brands, Folders.models, Folders.technicians))
+            addAll(listOf(Folders.customers, Folders.requests, Folders.inquiries, Folders.invoices, Folders.movements, Folders.chats,
+                Folders.purifiers, Folders.amcs, Folders.payments, Folders.handovers, Folders.jobs, Folders.followUps))
+            if (lists) addAll(listOf(Folders.parts, Folders.partPrices, Folders.suppliers, Folders.brands, Folders.models, Folders.technicians))
         }.map { it.dir + "/" }
         val kept = linked.map(Folders.technicians::path).toSet()
         val gone = db.files.keys.filter { path -> path !in kept && folders.any(path::startsWith) }
@@ -590,4 +638,4 @@ data class ChangePassword(
 
 fun nowIso(): String = Instant.now().toString()
 
-private operator fun MutableMap<String, String>.plusAssign(file: Pair<String, String>) { put(file.first, file.second) }
+internal operator fun MutableMap<String, String>.plusAssign(file: Pair<String, String>) { put(file.first, file.second) }

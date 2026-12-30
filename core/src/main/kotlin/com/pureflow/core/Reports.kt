@@ -5,17 +5,6 @@ import java.time.LocalDate
 import java.time.ZoneId
 import java.time.temporal.ChronoUnit
 
-fun Db.servicesDue(from: LocalDate, to: LocalDate): List<Invoice> =
-    invoices.values.filter { it.cancelledAt == null && LocalDate.parse(it.nextServiceDate) in from..to }
-        .sortedBy { it.nextServiceDate }
-
-/** Services whose date has passed and whose customer has had no visit since. */
-fun Db.servicesOverdue(today: LocalDate): List<Invoice> {
-    val current = invoices.values.filter { it.cancelledAt == null }
-    val lastVisit = current.groupBy { it.customerId }.mapValues { (_, list) -> list.maxOf { it.date } }
-    return current.filter { LocalDate.parse(it.nextServiceDate) < today && it.date == lastVisit[it.customerId] }.sortedBy { it.nextServiceDate }
-}
-
 fun Db.invoicesBetween(from: LocalDate, to: LocalDate): List<Invoice> =
     invoices.values.filter { LocalDate.parse(it.date) in from..to }.sortedByDescending { it.number }
 

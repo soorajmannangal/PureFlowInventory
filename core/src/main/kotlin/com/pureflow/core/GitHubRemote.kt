@@ -37,12 +37,21 @@ interface Remote {
 
     /** Saves [changes], where a null text removes the file, as one commit on top of [base], or throws [ConflictException] if someone saved first. */
     fun commit(base: Snapshot, changes: Map<String, String?>, message: String, author: String): Snapshot
+
+    /** Uploads base64 JPEGs by photo id. Uploading one again does no harm. */
+    fun savePhotos(photos: Map<String, String>) {}
+
+    /** Null when the photo has not arrived yet. */
+    fun photo(id: String): String? = null
 }
+
+/** One night's state of a backup repository. */
+data class Version(val commit: String, val at: Instant)
 
 /** One save, as GitHub's history recorded it. */
 data class Save(val at: Instant, val by: String, val what: String) {
     /** False for phone reports and messages, which say nothing about the shop's work. */
-    val isWork: Boolean get() = what !in setOf(CheckIn.SUMMARY, SendMessage.SUMMARY, ReadMessages.SUMMARY, Move.COPY, Move.MOVE, Move.NEW_KEY)
+    val isWork: Boolean get() = what !in setOf(CheckIn.SUMMARY, SendMessage.SUMMARY, ReadMessages.SUMMARY, Move.COPY, Move.MOVE, Move.NEW_KEY, Backups.RESTORE)
 }
 
 /** [left] of [limit] requests remain this hour, shared by every phone. */
@@ -122,6 +131,79 @@ class GitHubRemote(
         return result
     }
 
+    // Photos live on a branch of their own. The data branch stays small, and phones fetch a photo only to show it.
+
+    override fun savePhotos(photos: Map<String, String>) {
+        if (photos.isEmpty()) return
+        for (attempt in 1..PHOTO_ATTEMPTS) {
+            val head = photoHead()
+            var tree = head?.let { getJson("/git/commits/$it").obj("tree").text("sha") }
+            for (batch in batches(photos)) tree = postJson("/git/trees", buildJsonObject {
+                if (tree != null) put("base_tree", tree)
+                put("tree", buildJsonArray {
+                    for ((id, text) in batch) add(buildJsonObject { put("path", photoPath(id)); put("mode", "100644"); put("type", "blob"); put("content", text) })
+                })
+            }).text("sha")
+            val commit = postJson("/git/commits", buildJsonObject {
+                put("message", "Add photos")
+                put("tree", tree)
+                put("parents", JsonArray(listOfNotNull(head).map(::JsonPrimitive)))
+                put("author", buildJsonObject { put("name", "PureFlow"); put("email", "photos@pureflow.invalid") })
+            }).text("sha")
+            val move = if (head == null) request("/git/refs").post(buildJsonObject { put("ref", "refs/heads/$PHOTOS"); put("sha", commit) }.body())
+            else request("/git/refs/heads/$PHOTOS").patch(buildJsonObject { put("sha", commit); put("force", false) }.body())
+            val saved = call(move.build()).use { r -> if (r.code == 409 || r.code == 422) false else { check(r); true } }
+            if (saved) return
+        }
+        throw IOException("Several phones are sending photos. This is tried again shortly")
+    }
+
+    override fun photo(id: String): String? =
+        call(request("/contents/${photoPath(id)}?ref=$PHOTOS").header("Accept", "application/vnd.github.raw+json").build()).use { r ->
+            if (r.code == 404) return null
+            check(r)
+            r.body.string()
+        }
+
+    private fun photoPath(id: String) = "photos/$id.txt"
+
+    private fun photoHead(): String? = call(request("/git/ref/heads/$PHOTOS").build()).use { r ->
+        if (r.code == 404 || r.code == 409) return null
+        check(r)
+        parse(r).obj("object").text("sha")
+    }
+
+    /** Photo ids with the id git gives each file. */
+    private fun photoList(): Map<String, String> {
+        val head = photoHead() ?: return emptyMap()
+        return getJson("/git/trees/$head?recursive=1").getValue("tree").jsonArray.map { it.jsonObject }
+            .filter { it.text("type") == "blob" && it.text("path").startsWith("photos/") }
+            .associate { it.text("path").removePrefix("photos/").removeSuffix(".txt") to it.text("sha") }
+    }
+
+    /** Copies the photos [target] does not have yet. */
+    fun copyPhotosTo(target: GitHubRemote) {
+        val missing = photoList() - target.photoList().keys
+        val waiting = mutableMapOf<String, String>()
+        fun add(id: String, text: String) {
+            waiting[id] = text
+            if (waiting.values.sumOf { it.length } > MAX_BATCH_CHARS) { target.savePhotos(waiting); waiting.clear() }
+        }
+        if (missing.size <= MAX_SINGLE_DOWNLOADS) for ((id, sha) in missing) add(id, blob(sha))
+        else eachFile(PHOTOS) { path, read -> path.removePrefix("photos/").removeSuffix(".txt").let { if (it in missing) add(it, read()) } }
+        target.savePhotos(waiting)
+    }
+
+    /** The states this repository has been in, newest first. */
+    fun versions(): List<Version> = call(request("/commits?sha=$branch&per_page=60").build()).use { r ->
+        check(r)
+        PrettyJson.parseToJsonElement(r.body.string()).jsonArray.map { it.jsonObject }
+            .filter { it.obj("commit").text("message").startsWith(Backups.MESSAGE) }
+            .map { Version(it.text("sha"), Instant.parse(it.obj("commit").obj("author").text("date"))) }
+    }
+
+    fun filesAt(version: Version): Map<String, String> = downloadAll(version.commit)
+
     fun messageOf(commit: String): String = getJson("/git/commits/$commit").text("message")
 
     /** Every save since [since], newest first. Reads at most 500. */
@@ -166,19 +248,17 @@ class GitHubRemote(
         return Base64.getMimeDecoder().decode(content).decodeToString()
     }
 
-    private fun downloadAll(commit: String): Map<String, String> =
-        call(request("/zipball/$commit").build()).use { r ->
-            check(r)
-            buildMap {
-                ZipInputStream(r.body.byteStream()).use { zip ->
-                    while (true) {
-                        val entry = zip.nextEntry ?: break
-                        val path = entry.name.substringAfter('/')
-                        if (!entry.isDirectory && isData(path)) put(path, zip.readBytes().decodeToString())
-                    }
-                }
+    private fun downloadAll(commit: String): Map<String, String> = buildMap { eachFile(commit) { path, read -> if (isData(path)) put(path, read()) } }
+
+    private fun eachFile(commit: String, use: (path: String, read: () -> String) -> Unit) = call(request("/zipball/$commit").build()).use { r ->
+        check(r)
+        ZipInputStream(r.body.byteStream()).use { zip ->
+            while (true) {
+                val entry = zip.nextEntry ?: break
+                if (!entry.isDirectory) use(entry.name.substringAfter('/')) { zip.readBytes().decodeToString() }
             }
         }
+    }
 
     private fun isData(path: String) = path.endsWith(".json") && (path.startsWith("data/") || path.startsWith("users/"))
 
@@ -220,6 +300,8 @@ class GitHubRemote(
         private const val MAX_SINGLE_DOWNLOADS = 20
 
         private const val MAX_BATCH_CHARS = 2_000_000
+        const val PHOTOS = "photos"
+        private const val PHOTO_ATTEMPTS = 5
         private const val MAX_BATCH_FILES = 200
 
         /**
