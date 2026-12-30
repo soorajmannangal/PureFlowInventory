@@ -12,10 +12,13 @@ import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.Json
 
 /** What this phone tells the engineering admin: version, speed and crashes, once a day. */
-class PhoneReport(private val context: Context) {
+class PhoneReport(private val context: Context, private val store: SetupStore) {
     private val prefs = context.getSharedPreferences("report", Context.MODE_PRIVATE)
     private val file = File(context.filesDir, "crashes.json")
     private val version get() = context.packageManager.getPackageInfo(context.packageName, 0).versionName ?: ""
+
+    /** Names this installation of the app. */
+    val deviceId: String @Synchronized get() = prefs.getString("id", null) ?: newId().also { prefs.edit().putString("id", it).commit() }
 
     /** Notes where the app stopped, then lets Android handle the crash as usual. */
     fun watchForCrashes() {
@@ -33,11 +36,11 @@ class PhoneReport(private val context: Context) {
     /** Null when today's report has already been sent and nothing changed since. */
     fun due(username: String, versionCode: Int, syncMs: Long?): Pair<Device, String>? {
         val crashes = crashes()
-        val mark = listOf(LocalDate.now(), username, versionCode, crashes.firstOrNull()?.at).joinToString("|")
+        val publicKey = store.phoneKey().first
+        val mark = listOf(LocalDate.now(), username, versionCode, crashes.firstOrNull()?.at, publicKey, store.followed).joinToString("|")
         if (prefs.getString("sent", null) == mark) return null
-        val id = prefs.getString("id", null) ?: newId().also { prefs.edit().putString("id", it).apply() }
         val model = if (Build.MODEL.startsWith(Build.MANUFACTURER, true)) Build.MODEL else "${Build.MANUFACTURER} ${Build.MODEL}"
-        return Device(id, username, version, versionCode, model.replaceFirstChar(Char::uppercase), Build.VERSION.RELEASE, nowIso(), syncMs, crashes) to mark
+        return Device(deviceId, username, version, versionCode, model.replaceFirstChar(Char::uppercase), Build.VERSION.RELEASE, nowIso(), syncMs, crashes, publicKey, store.followed) to mark
     }
 
     fun sent(mark: String) = prefs.edit().putString("sent", mark).apply()

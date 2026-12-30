@@ -20,8 +20,14 @@ ID cards in staff profiles are encrypted before they are saved (`core/.../IdVaul
 ## Setting up phones
 
 1. On GitHub, create a fine-grained personal access token for the data repository only, with **Contents: Read and write**.
-2. First phone: add the first owner with `tools/admin.py`, commit and push the data repository, then choose *Owner: connect with a GitHub key* in the app.
+2. First phone: add the first owner with `tools/admin.py`, commit and push the data repository, then choose *For PureFlow support* in the app and enter the repository, username and key.
 3. Everyone else: an owner opens *Users*, picks the role and sends the setup message, or lets the person scan the code on the screen. An owner can also edit, reset, deactivate or delete users there. Nobody can delete themselves, and a deleted username is never reused (`data/former-users`).
+
+## Moving the data, or replacing the key
+
+The engineering admin does both under *More, Data storage*; owners and staff never see where the data is. Every phone from version 2.7 on reports a public key with its daily check-in. A move (`core/.../Move.kt`) copies all data to an empty private repository, compares it, and then leaves `data/move.json` in the old one with the new address locked separately for each phone. GitHub accepts that file only if nobody saved since the copy, so no save is left behind. Phones follow at their next sync and send their waiting saves to the new place.
+
+The same file replaces the key of the current repository on all phones, for example when it expires or a phone is lost. Delete the old key on GitHub only when the page says all phones have changed over. Phones older than 2.7 cannot follow and keep saving in the old place until its key is deleted.
 
 ## Building
 

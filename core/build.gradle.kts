@@ -13,4 +13,9 @@ dependencies {
     api("com.squareup.okhttp3:okhttp:5.5.1")
     testImplementation(kotlin("test"))
 }
-tasks.test { useJUnitPlatform() }
+tasks.test {
+    useJUnitPlatform()
+    // Every test has its own folder and its own server, so they can run side by side.
+    systemProperty("junit.jupiter.execution.parallel.enabled", "true")
+    systemProperty("junit.jupiter.execution.parallel.mode.default", "concurrent")
+}

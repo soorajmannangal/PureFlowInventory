@@ -44,21 +44,30 @@ object IdVault {
     fun fits(secret: String?, key: IdKey?): Boolean = secret != null && key != null && secret.substringBefore(':') == key.id
 
     /** [username] is bound in, so one person's card cannot be passed off as another's. */
-    fun seal(key: IdKey, username: String, content: IdCardContent): String {
-        val once = newPair()
-        val receiver = KeyFactory.getInstance("EC").generatePublic(X509EncodedKeySpec(decode(key.publicKey)))
-        val iv = ByteArray(12).also { SecureRandom().nextBytes(it) }
-        val cipher = cipher(Cipher.ENCRYPT_MODE, once.private, receiver, once.public.encoded, iv, username)
-        val text = PrettyJson.encodeToString(IdCardContent.serializer(), content).encodeToByteArray()
-        return listOf(once.public.encoded, iv, cipher.doFinal(text)).joinToString(".", transform = ::encode)
-    }
+    fun seal(key: IdKey, username: String, content: IdCardContent): String =
+        sealText(ID_CARD, key.publicKey, username, PrettyJson.encodeToString(IdCardContent.serializer(), content))
 
     /** Null when [secret] is not the key the card was locked with, or the card was tampered with. */
     fun open(secret: String, username: String, sealed: String): IdCardContent? = try {
+        openText(ID_CARD, secret, username, sealed)?.let { PrettyJson.decodeFromString(IdCardContent.serializer(), it) }
+    } catch (e: IllegalArgumentException) {
+        null
+    }
+
+    /** Locks [text] for the holder of [publicKey]'s private half. It opens only with the same [purpose] and [context]. */
+    fun sealText(purpose: String, publicKey: String, context: String, text: String): String {
+        val once = newPair()
+        val receiver = KeyFactory.getInstance("EC").generatePublic(X509EncodedKeySpec(decode(publicKey)))
+        val iv = ByteArray(12).also { SecureRandom().nextBytes(it) }
+        val cipher = cipher(Cipher.ENCRYPT_MODE, once.private, receiver, once.public.encoded, iv, purpose, context)
+        return listOf(once.public.encoded, iv, cipher.doFinal(text.encodeToByteArray())).joinToString(".", transform = ::encode)
+    }
+
+    fun openText(purpose: String, secret: String, context: String, sealed: String): String? = try {
         val (once, iv, data) = sealed.split('.').map(::decode)
         val private = KeyFactory.getInstance("EC").generatePrivate(ECPrivateKeySpec(BigInteger(decode(secret.substringAfter(':'))), curve()))
         val sender = KeyFactory.getInstance("EC").generatePublic(X509EncodedKeySpec(once))
-        PrettyJson.decodeFromString(IdCardContent.serializer(), cipher(Cipher.DECRYPT_MODE, private, sender, once, iv, username).doFinal(data).decodeToString())
+        cipher(Cipher.DECRYPT_MODE, private, sender, once, iv, purpose, context).doFinal(data).decodeToString()
     } catch (e: GeneralSecurityException) {
         null
     } catch (e: IllegalArgumentException) {
@@ -67,12 +76,12 @@ object IdVault {
         null
     }
 
-    private fun cipher(mode: Int, private: PrivateKey, public: PublicKey, oncePublic: ByteArray, iv: ByteArray, username: String): Cipher {
+    private fun cipher(mode: Int, private: PrivateKey, public: PublicKey, oncePublic: ByteArray, iv: ByteArray, purpose: String, context: String): Cipher {
         val shared = KeyAgreement.getInstance("ECDH").run { init(private); doPhase(public, true); generateSecret() }
-        val key = MessageDigest.getInstance("SHA-256").run { update(shared); update(oncePublic); digest("pureflow-id-card".encodeToByteArray()) }
+        val key = MessageDigest.getInstance("SHA-256").run { update(shared); update(oncePublic); digest(purpose.encodeToByteArray()) }
         return Cipher.getInstance("AES/GCM/NoPadding").apply {
             init(mode, SecretKeySpec(key, "AES"), GCMParameterSpec(128, iv))
-            updateAAD(username.encodeToByteArray())
+            updateAAD(context.encodeToByteArray())
         }
     }
 
@@ -80,5 +89,6 @@ object IdVault {
     private fun curve() = AlgorithmParameters.getInstance("EC").run { init(ECGenParameterSpec(CURVE)); getParameterSpec(ECParameterSpec::class.java) }
     private fun encode(bytes: ByteArray) = Base64.getEncoder().encodeToString(bytes)
     private fun decode(text: String) = Base64.getDecoder().decode(text)
+    private const val ID_CARD = "pureflow-id-card"
     private const val CURVE = "secp256r1"
 }

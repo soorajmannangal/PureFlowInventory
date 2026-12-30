@@ -31,6 +31,7 @@ object Folders {
     val chats = Folder("data/chats", ChatDay.serializer()) { it.id }
     const val SETTINGS = "data/app.json"
     const val ID_KEY = "data/id-key.json"
+    const val MOVE = "data/move.json"
     const val COUNTERS = "data/counters.json"
 }
 
@@ -59,6 +60,7 @@ class Db(val files: Map<String, String>) {
     val counters: Counters
     val idKey: IdKey?
     val settings: AppSettings
+    val move: Move?
 
     init {
         val bad = mutableListOf<String>()
@@ -98,6 +100,7 @@ class Db(val files: Map<String, String>) {
         }
         counters = single(Folders.COUNTERS, Counters.serializer()) ?: Counters()
         settings = single(Folders.SETTINGS, AppSettings.serializer()) ?: AppSettings()
+        move = single(Folders.MOVE, Move.serializer())
         idKey = single(Folders.ID_KEY, IdKey.serializer())
         unreadable = bad
     }

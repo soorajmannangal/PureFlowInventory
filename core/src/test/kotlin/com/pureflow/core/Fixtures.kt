@@ -1,8 +1,8 @@
 package com.pureflow.core
 
 const val AT = "2026-12-27T10:00:00Z"
-private var counter = 0
-fun id() = "op-${++counter}"
+private val counter = java.util.concurrent.atomic.AtomicInteger()
+fun id() = "op-${counter.incrementAndGet()}"
 
 fun seed(filters: Int = 10): Map<String, String> = listOf(
     Folders.users.write(User("owner", "Owner", Role.OWNER)),

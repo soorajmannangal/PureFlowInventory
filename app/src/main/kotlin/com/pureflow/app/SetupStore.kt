@@ -4,6 +4,8 @@ import android.content.Context
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
+import com.pureflow.core.Address
+import com.pureflow.core.IdVault
 import com.pureflow.core.SetupCode
 import java.security.GeneralSecurityException
 import java.security.KeyStore
@@ -22,17 +24,48 @@ class SetupStore(context: Context) {
         set(value) = prefs.edit().putBoolean("signedIn", value).apply()
 
     fun save(code: SetupCode, staySignedIn: Boolean = false) {
-        val cipher = Cipher.getInstance(TRANSFORMATION).apply { init(Cipher.ENCRYPT_MODE, key()) }
-        val data = cipher.doFinal(Json.encodeToString(SetupCode.serializer(), code).encodeToByteArray())
-        prefs.edit().putString("setup", encode(cipher.iv) + "." + encode(data)).putBoolean("signedIn", staySignedIn && signedIn).commit()
+        prefs.edit().putString("setup", lock(Json.encodeToString(SetupCode.serializer(), code))).putBoolean("signedIn", staySignedIn && signedIn).commit()
+    }
+
+    /** The last move this phone followed. */
+    val followed: String? get() = prefs.getString("followed", null)
+
+    /** Switches to [next] in one step, so that a crash cannot leave the phone between two places. Nobody is signed out. */
+    fun follow(moveId: String, next: Address) {
+        val now = load() ?: return
+        val edit = prefs.edit().putString("followed", moveId)
+        if (!now.repo.equals(next.repo, ignoreCase = true)) edit.putString("previous", lock(Json.encodeToString(Address.serializer(), Address(now.repo, now.branch, now.token))))
+        edit.putString("setup", lock(Json.encodeToString(SetupCode.serializer(), now.copy(repo = next.repo, branch = next.branch, token = next.token)))).commit()
+    }
+
+    /** Where the data was before it moved, for the engineering admin to check for late saves. */
+    val previous: Address? get() = unlock("previous")?.let { Json.decodeFromString(Address.serializer(), it) }
+
+    /** This phone's own key pair, as public key and secret. A [com.pureflow.core.Move] is locked with it. */
+    @Synchronized
+    fun phoneKey(): Pair<String, String> {
+        unlock("phoneKey")?.split(" ")?.let { (public, secret) -> return public to secret }
+        val (key, secret) = IdVault.create()
+        prefs.edit().putString("phoneKey", lock(key.publicKey + " " + secret)).commit()
+        return key.publicKey to secret
     }
 
     /** Null when the phone is not set up, or its key store was wiped and it has to be set up again. */
     fun load(): SetupCode? {
-        val (iv, data) = prefs.getString("setup", null)?.split(".")?.map { Base64.decode(it, Base64.NO_WRAP) } ?: return null
+        return unlock("setup")?.let { Json.decodeFromString(SetupCode.serializer(), it) }
+    }
+
+    private fun lock(text: String): String {
+        val cipher = Cipher.getInstance(TRANSFORMATION).apply { init(Cipher.ENCRYPT_MODE, key()) }
+        val data = cipher.doFinal(text.encodeToByteArray())
+        return encode(cipher.iv) + "." + encode(data)
+    }
+
+    private fun unlock(name: String): String? {
+        val (iv, data) = prefs.getString(name, null)?.split(".")?.map { Base64.decode(it, Base64.NO_WRAP) } ?: return null
         return try {
             val cipher = Cipher.getInstance(TRANSFORMATION).apply { init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(128, iv)) }
-            Json.decodeFromString(SetupCode.serializer(), cipher.doFinal(data).decodeToString())
+            cipher.doFinal(data).decodeToString()
         } catch (e: GeneralSecurityException) {
             null
         }

@@ -86,6 +86,7 @@ fun MainScreen(s: Session, snackbar: SnackbarHostState, start: String = Tab.HOME
             composable("users") { UsersScreen(s, go, backUnless(Tab.USERS)) }
             composable("activity") { ActivityScreen(s, backUnless(Tab.ACTIVITY)) }
             composable("phones") { PhonesScreen(s, back) }
+            composable("storage") { StorageScreen(s, back) }
             composable("reset") { ResetScreen(s, back) }
             composable("user/new?role={role}&technician={technician}") { entry ->
                 UserFormScreen(s, null, entry.arguments?.getString("role"), entry.arguments?.getString("technician"), back) { username ->
@@ -127,7 +128,7 @@ fun SyncBanner(s: Session) {
     }
     for (r in state.rejected) notice("Not saved: ${r.op.summary} (${time(r.op.at)}). ${r.reason}.", true, "OK") { s.dismiss(r.op.id) }
     if (s.db.unreadable.isNotEmpty()) {
-        notice("${s.db.unreadable.size} damaged file(s) in the data repository were skipped, so stock and totals may be wrong. Tell the owner.", true)
+        notice("${s.db.unreadable.size} damaged file(s) were skipped, so stock and totals may be wrong. Tell the owner.", true)
     }
 }
 

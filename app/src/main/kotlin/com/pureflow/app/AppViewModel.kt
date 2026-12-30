@@ -7,10 +7,14 @@ import androidx.compose.runtime.setValue
 import androidx.core.content.pm.PackageInfoCompat
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.pureflow.app.ui.OldPlace
 import com.pureflow.core.AccessException
 import com.pureflow.core.ChangePassword
 import com.pureflow.core.CheckIn
+import com.pureflow.core.Device
+import com.pureflow.core.GitHubRemote
 import com.pureflow.core.IdVault
+import com.pureflow.core.Move
 import com.pureflow.core.Op
 import com.pureflow.core.Passwords
 import com.pureflow.core.Release
@@ -120,7 +124,12 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         engine = e
         sync = e.state.value
         watcher?.cancel()
-        watcher = viewModelScope.launch { e.state.collect { sync = it } }
+        watcher = viewModelScope.launch {
+            e.state.collect {
+                sync = it
+                app.remote?.let { r -> repo = r.repo }
+            }
+        }
         refresh()
     }
 
@@ -157,6 +166,61 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     fun setupCode(user: User, key: String?, sent: Boolean): String? {
         val mine = app.setupStore.load() ?: return null
         return mine.copy(username = user.username, token = key ?: mine.token, idSecret = mine.idSecret.takeIf { user.role == Role.OWNER && !sent }).encode()
+    }
+
+    /** What the move of the data is doing right now, or null. */
+    var moving by mutableStateOf<String?>(null); private set
+    var moveProblem by mutableStateOf<String?>(null); private set
+    var oldPlace by mutableStateOf<OldPlace?>(null); private set
+
+    /** Moves all data to [target], or only replaces the key if the data is already there. [phones] follow by themselves. */
+    fun moveData(target: String, key: String, phones: List<Device>, onDone: () -> Unit) {
+        val e = engine ?: return
+        val me = username ?: return
+        if (moving != null) return
+        moving = "Checking the repository and key"; moveProblem = null
+        // Not tied to the page: leaving it must not stop the work halfway.
+        viewModelScope.launch {
+            try {
+                withContext(Dispatchers.IO) {
+                    val remote = GitHubRemote.connect(target, key)
+                    val old = app.setupStore.load()!!
+                    if (old.token == key && old.repo.equals(remote.repo, ignoreCase = true)) throw RuleException("The phones already use this key")
+                    val keys = phones.mapNotNull { d -> d.publicKey?.let { d.id to it } }.toMap() + (app.report.deviceId to app.setupStore.phoneKey().first)
+                    moving = if (old.repo.equals(remote.repo, ignoreCase = true)) "Sending the new key to the phones" else "Copying and comparing the data"
+                    e.moveTo(remote, Move.create(newId(), me, nowIso(), remote.address, keys))
+                    moving = "Switching this phone"
+                    e.sync()
+                }
+                say(if (e.state.value.offline) "Done. This phone switches when it is online again" else "Done. The other phones follow by themselves")
+                onDone()
+            } catch (refused: RuleException) {
+                moveProblem = refused.message
+            } catch (refused: AccessException) {
+                moveProblem = refused.message
+            } catch (e: IOException) {
+                moveProblem = "The connection broke off. Check the internet, then try again. It is safe to repeat"
+            } finally {
+                moving = null
+            }
+        }
+    }
+
+    /** Looks for saves that an old version of the app still made in the place the data has left. */
+    fun checkOldPlace() {
+        viewModelScope.launch {
+            oldPlace = withContext(Dispatchers.IO) {
+                val old = app.setupStore.previous ?: return@withContext null
+                val since = sync?.db?.move?.at ?: return@withContext null
+                try {
+                    OldPlace.Open(old.repo, GitHubRemote(old.repo, old.branch, old.token).history(Instant.parse(since)).filter { it.isWork })
+                } catch (e: AccessException) {
+                    OldPlace.Closed
+                } catch (e: IOException) {
+                    null
+                }
+            }
+        }
     }
 
     var health by mutableStateOf<Health?>(null); private set
@@ -216,7 +280,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             engine?.submit(SetIdKey(newId(), user.username, nowIso(), key, sync?.db?.idKey?.id))
             idSecret = secret
         } catch (refused: RuleException) {
-            app.setupStore.save(before, staySignedIn = true)
+            app.setupStore.load()?.let { app.setupStore.save(it.copy(idSecret = before.idSecret), staySignedIn = true) }
         }
     }
 
@@ -255,7 +319,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 SaveResult.SAVED -> say("Saved")
                 SaveResult.WAITING -> {
                     app.syncWhenOnline()
-                    say("Saved on this phone. It will sync when it can reach GitHub")
+                    say("Saved on this phone. It will sync when it is online")
                 }
             }
             onDone()

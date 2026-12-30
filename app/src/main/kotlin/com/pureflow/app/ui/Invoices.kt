@@ -110,7 +110,7 @@ fun InvoiceScreen(s: Session, id: String, go: (String) -> Unit, back: () -> Unit
     }) { padding ->
         PageColumn(padding) {
             if (i == null) return@PageColumn Empty(R.drawable.ic_receipt_long, "Not available", "This invoice may belong to someone else.")
-            if (pending) Panel { Item("Waiting to sync", "The invoice number is given once it is saved to GitHub.", leading = { IconTile(R.drawable.ic_sync, Tone.WARN) }) }
+            if (pending) Panel { Item("Waiting to sync", "The invoice number is given once it has synced.", leading = { IconTile(R.drawable.ic_sync, Tone.WARN) }) }
             if (i.cancelledAt != null) Panel { Item("Cancelled", "${i.cancelReason}\n${time(i.cancelledAt!!)}", leading = { IconTile(R.drawable.ic_cancel, Tone.BAD) }) }
             val c = s.db.customers[i.customerId]
             CustomerCard(c, if (c != null && s.can(Action.SEE_CUSTOMERS)) ({ go("customer/${c.id}") }) else null)

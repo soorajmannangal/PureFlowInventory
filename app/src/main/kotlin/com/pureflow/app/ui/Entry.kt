@@ -19,6 +19,7 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.pureflow.app.R
+import com.pureflow.core.Address
 import com.pureflow.core.Passwords
 import com.pureflow.core.SyncState
 import com.pureflow.core.User
@@ -83,23 +84,23 @@ fun SetupScreen(
     onKey: (repo: String, username: String, key: String) -> Unit,
 ) {
     var owner by remember { mutableStateOf(false) }
-    var repo by remember { mutableStateOf("soorajmannangal/pureflow-data") }
+    var repo by remember { mutableStateOf("") }
     var username by remember { mutableStateOf("") }
     var key by remember { mutableStateOf("") }
-    Entry(snackbar, "Welcome to PureFlow", if (owner) "Connect the first phone with a GitHub key." else "Use the setup code you were given to connect this phone.") {
+    Entry(snackbar, "Welcome to PureFlow", if (owner) "Connect this phone directly, with a GitHub key." else "Use the setup code you were given to connect this phone.") {
         if (!owner) CodeEntry(busy, onScan, onCode) else {
             OutlinedTextField(repo, { repo = it }, Modifier.fillMaxWidth(), shape = FieldShape, label = { Text("Data repository") }, singleLine = true)
             OutlinedTextField(username, { username = it }, Modifier.fillMaxWidth(), shape = FieldShape, label = { Text("Username") }, singleLine = true)
             PasswordField("GitHub key", key) { key = it }
-            BigButton("Connect", busy, username.isNotBlank() && key.isNotBlank()) { onKey(repo, username, key) }
+            BigButton("Connect", busy, Address.repoName(repo) != null && username.isNotBlank() && key.isNotBlank()) { onKey(Address.repoName(repo)!!, username, key) }
         }
-        TextButton({ owner = !owner }) { Text(if (owner) "Use a setup code instead" else "Owner: connect with a GitHub key") }
+        TextButton({ owner = !owner }) { Text(if (owner) "Use a setup code instead" else "For PureFlow support") }
     }
 }
 
 @Composable
 fun LoadingScreen(snackbar: SnackbarHostState, sync: SyncState, onRetry: () -> Unit, onScan: () -> Unit, onCode: (String) -> Unit) {
-    val problem = sync.accessProblem ?: if (sync.offline) "PureFlow could not reach GitHub. Check the internet connection." else null
+    val problem = sync.accessProblem ?: if (sync.offline) "PureFlow could not reach the shop's data. Check the internet connection." else null
     if (problem == null || sync.syncing) return Entry(snackbar, "Getting your data", "This is only needed the first time.") { CircularProgressIndicator() }
     Entry(snackbar, "Not connected", problem) {
         BigButton("Try again", false, onClick = onRetry)
