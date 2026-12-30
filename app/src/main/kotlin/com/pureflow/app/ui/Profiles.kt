@@ -88,7 +88,7 @@ fun ProfileScreen(s: Session, username: String, go: (String) -> Unit, back: () -
             }
         }
     }
-    if (removing) ConfirmDialog("Remove this ID card?", "Nobody will see it in PureFlow any more. Its locked copy stays in GitHub's history.", "Remove card", { removing = false }) {
+    if (removing) ConfirmDialog("Remove this ID card?", "Nobody will see it in PureFlow any more. A locked copy stays in the save history.", "Remove card", { removing = false }) {
         removing = false
         s.save(SaveIdCard(newId(), s.user.username, nowIso(), IdCard(username), null, "")) {}
     }

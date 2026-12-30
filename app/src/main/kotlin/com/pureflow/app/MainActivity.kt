@@ -72,9 +72,10 @@ class MainActivity : ComponentActivity() {
             user.password == null -> ChoosePasswordScreen(snackbar, user, vm.busy) { vm.choosePassword(user, it) }
             !vm.signedIn -> SignInScreen(snackbar, user, vm.busy, ::scan, vm::setUp) { vm.signIn(user, it) }
             else -> MainScreen(
-                Session(sync, user, vm.busy, vm.repo, vm::save, vm::dismiss, vm::refresh, vm::signOut,
+                Session(sync, user, vm.busy, vm::save, vm::dismiss, vm::refresh, vm::signOut,
                     { now, next, done -> vm.changePassword(user, now, next, done) },
-                    vm.version, vm.update, ::installUpdate, { vm.checkForUpdate(asked = true) }, ::shareApp, vm::setupCode, vm.idSecret, { vm.replaceIdKey(user) }, ::scan, vm.health, vm::loadHealth, vm::saveQuietly, ::allowNotifications),
+                    vm.version, vm.update, ::installUpdate, { vm.checkForUpdate(asked = true) }, ::shareApp, vm::setupCode, vm.idSecret, { vm.replaceIdKey(user) }, ::scan, vm.health, vm::loadHealth, vm::saveQuietly, ::allowNotifications,
+                    storage = StorageDesk(vm.repo, vm.moving, vm.moveProblem, vm.oldPlace, vm::checkOldPlace, vm::moveData, ::exportBackup)),
                 snackbar, openChat = openChat, onChatOpened = { openChat = null },
             )
         }
@@ -129,6 +130,17 @@ class MainActivity : ComponentActivity() {
                 startActivity(withContext(Dispatchers.IO) { ShareApp.prepare(this@MainActivity, vm.version) })
             } catch (e: IOException) {
                 vm.say("Could not prepare the app for sharing. Check the free space on the phone")
+            }
+        }
+    }
+
+    private fun exportBackup() {
+        val files = vm.sync?.db?.files ?: return
+        lifecycleScope.launch {
+            try {
+                startActivity(withContext(Dispatchers.IO) { Backup.prepare(this@MainActivity, files) })
+            } catch (e: IOException) {
+                vm.say("Could not make the backup. Check the free space on the phone")
             }
         }
     }

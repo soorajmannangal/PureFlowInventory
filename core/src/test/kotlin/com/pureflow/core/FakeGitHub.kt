@@ -15,7 +15,7 @@ import kotlinx.serialization.json.*
  * Serves the few GitHub endpoints the app uses from a real bare git repository, so blob ids, trees
  * and the fast-forward check are git's own and not this test's idea of them.
  */
-class FakeGitHub(private val dir: File, seed: Map<String, String>) : AutoCloseable {
+class FakeGitHub(private val dir: File, seed: Map<String, String>?, private val name: String = "o/data", private val token: String = "token") : AutoCloseable {
     private val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
     private val pool = Executors.newFixedThreadPool(8)
     val url get() = "http://127.0.0.1:${server.address.port}"
@@ -28,26 +28,34 @@ class FakeGitHub(private val dir: File, seed: Map<String, String>) : AutoCloseab
 
     init {
         git("init", "-q", "--bare")
-        val tree = writeTree(null, seed)
-        val c = git("commit-tree", tree, "-m", "seed")
-        git("update-ref", "refs/heads/main", c)
+        if (seed != null) start(seed)
         server.executor = pool
         server.createContext("/") { x -> try { handle(x) } catch (e: Exception) { e.printStackTrace(); x.close() } }
         server.start()
     }
 
-    fun remote() = GitHubRemote("o/data", "main", "token", url)
+    @Volatile var public = false
+    @Volatile var readOnly = false
+    @Volatile var refuseRefUpdate = false
+    @Volatile var extraToken: String? = null
+
+    private fun start(files: Map<String, String>) = git("update-ref", "refs/heads/main", git("commit-tree", writeTree(null, files), "-m", "seed"))
+    fun remote() = GitHubRemote(name, "main", token, url)
     fun log(): List<String> = git("log", "--format=%an|%s", "main").lines()
     override fun close() { server.stop(0); pool.shutdownNow() }
 
     private fun handle(x: HttpExchange) {
-        val path = x.requestURI.path.removePrefix("/repos/o/data")
+        val path = x.requestURI.path.removePrefix("/repos/$name")
         calls += "${x.requestMethod} $path"
         status?.let { return reply(x, it, "{}") }
-        check(x.requestHeaders.getFirst("Authorization") == "Bearer token")
+        if (x.requestHeaders.getFirst("Authorization") !in listOf("Bearer $token", "Bearer $extraToken")) return reply(x, 401, "{}")
+        if (readOnly && x.requestMethod != "GET") return reply(x, 403, "{}")
         val body = x.requestBody.readBytes().decodeToString().ifEmpty { "{}" }.let { Json.parseToJsonElement(it).jsonObject }
         fun JsonObject.s(k: String) = getValue(k).jsonPrimitive.content
         when {
+            path == "/git/ref/heads/main" && run("rev-parse", "--verify", "-q", "main") != 0 -> reply(x, 409, "{}")
+            path == "/contents/README.md" -> { start(mapOf("README.md" to Base64.getDecoder().decode(body.s("content")).decodeToString())); reply(x, 201, "{}") }
+            path == "/git/blobs" -> reply(x, 201, "{}")
             path == "/git/ref/heads/main" -> {
                 val sha = git("rev-parse", "main")
                 x.responseHeaders.add("ETag", "\"$sha\"")
@@ -55,7 +63,10 @@ class FakeGitHub(private val dir: File, seed: Map<String, String>) : AutoCloseab
                 else reply(x, 200, """{"object":{"sha":"$sha"}}""")
             }
             x.requestMethod == "GET" && path.startsWith("/git/commits/") ->
-                reply(x, 200, """{"tree":{"sha":"${git("rev-parse", path.substringAfterLast('/') + "^{tree}")}"}}""")
+                reply(x, 200, buildJsonObject {
+                    put("message", git("log", "-1", "--format=%s", path.substringAfterLast('/')))
+                    put("tree", buildJsonObject { put("sha", git("rev-parse", path.substringAfterLast('/') + "^{tree}")) })
+                }.toString())
             x.requestMethod == "GET" && path.startsWith("/git/trees/") -> {
                 val rows = git("ls-tree", "-r", path.substringAfterLast('/')).lines().filter { it.isNotBlank() }.map {
                     val (meta, p) = it.split("\t"); """{"path":"$p","type":"blob","sha":"${meta.split(" ")[2]}"}"""
@@ -83,7 +94,7 @@ class FakeGitHub(private val dir: File, seed: Map<String, String>) : AutoCloseab
                 reply(x, 200, JsonArray(rows).toString())
             }
             path == "/rate_limit" -> reply(x, 200, """{"resources":{"core":{"limit":5000,"remaining":4990}}}""")
-            path == "" -> reply(x, 200, """{"size":12}""")
+            path == "" -> reply(x, 200, """{"size":12,"private":${!public},"default_branch":"main","full_name":"$name"}""")
             path == "/git/trees" -> {
                 val files = body.getValue("tree").jsonArray.associate { it.jsonObject.s("path") to it.jsonObject["content"]?.jsonPrimitive?.content }
                 reply(x, 201, """{"sha":"${writeTree(body.s("base_tree"), files)}"}""")
@@ -94,6 +105,7 @@ class FakeGitHub(private val dir: File, seed: Map<String, String>) : AutoCloseab
                 reply(x, 201, """{"sha":"${git("commit-tree", body.s("tree"), "-p", parent, "-m", body.s("message"), author = name)}"}""")
             }
             x.requestMethod == "PATCH" -> {
+                if (refuseRefUpdate) return reply(x, 500, "{}")
                 beforeRefUpdate?.let { beforeRefUpdate = null; it() }
                 check(body.s("force") == "false")
                 val ok = synchronized(this) {

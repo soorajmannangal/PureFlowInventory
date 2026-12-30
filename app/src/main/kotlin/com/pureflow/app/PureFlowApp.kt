@@ -12,7 +12,9 @@ import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
+import com.pureflow.core.Follow
 import com.pureflow.core.GitHubRemote
+import com.pureflow.core.Move
 import com.pureflow.core.SetupCode
 import com.pureflow.core.SyncEngine
 import java.io.File
@@ -20,7 +22,7 @@ import java.util.concurrent.TimeUnit
 
 class PureFlowApp : Application() {
     val setupStore by lazy { SetupStore(this) }
-    val report by lazy { PhoneReport(this) }
+    val report by lazy { PhoneReport(this, setupStore) }
     val notifier by lazy { Notifier(this) }
     /** True while the app is on screen. */
     @Volatile var visible = false
@@ -39,15 +41,24 @@ class PureFlowApp : Application() {
         val github = GitHubRemote(code.repo, code.branch, code.token)
         remote = github
         checkInBackground()
-        SyncEngine(github, dataFile).also { engine = it }
+        SyncEngine(github, dataFile, follow = ::follow).also { engine = it }
+    }
+
+    /** The data went to another repository or got a new key; this phone goes along by itself. */
+    private fun follow(move: Move): Follow? {
+        // An old setup code can bring a phone back to the old place, so there the same move counts again.
+        if (move.id == setupStore.followed && move.isTo(setupStore.load()?.repo.orEmpty())) return null
+        val address = move.addressFor(report.deviceId, setupStore.phoneKey().second) ?: return null
+        val github = GitHubRemote(address.repo, address.branch, address.token)
+        return Follow(github) { setupStore.follow(move.id, address); remote = github }
     }
 
     @Synchronized
     fun install(code: SetupCode): SyncEngine {
         val current = setupStore.load()
-        // A replacement code for the same person keeps saves that have not been sent yet.
-        val samePerson = current != null && current.repo == code.repo && current.username == code.username
-        if (!samePerson) dataFile.delete()
+        // A replacement code for the same person keeps saves that have not been sent yet, and the key to ID cards.
+        val samePerson = current != null && current.username == code.username
+        if (!samePerson) dataFile.delete() else if (!current.repo.equals(code.repo, ignoreCase = true)) SyncEngine.changePlace(dataFile)
         setupStore.save(if (samePerson && code.idSecret == null) code.copy(idSecret = current.idSecret) else code)
         engine = null
         return engine()!!

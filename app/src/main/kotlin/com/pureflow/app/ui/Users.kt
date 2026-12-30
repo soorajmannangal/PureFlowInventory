@@ -139,7 +139,7 @@ fun UserScreen(s: Session, username: String, go: (String) -> Unit, back: () -> U
             if (u.active) OutlinedButton({ ask = Ask.DEACTIVATE }, Modifier.fillMaxWidth(), enabled = !s.busy, colors = ButtonDefaults.outlinedButtonColors(contentColor = Tone.BAD.strong())) {
                 Text("Deactivate user")
             } else {
-                Panel { Hint("This login is switched off. Old requests and invoices keep the name. If their phone had its own GitHub key, delete that key on GitHub too.") }
+                Panel { Hint("This login is switched off. Old requests and invoices keep the name. If you do not trust them with the shop's data, ask PureFlow support to replace the access key.") }
                 Button({ save(u.copy(active = true)) }, Modifier.fillMaxWidth(), enabled = !s.busy) { Text("Activate again") }
             }
             TextButton({ ask = Ask.DELETE }, Modifier.fillMaxWidth(), enabled = !s.busy, colors = ButtonDefaults.textButtonColors(contentColor = Tone.BAD.strong())) {

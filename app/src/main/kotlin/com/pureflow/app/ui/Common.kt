@@ -45,7 +45,6 @@ class Session(
     val sync: SyncState,
     val user: User,
     val busy: Boolean,
-    val repo: String,
     val save: (Op, () -> Unit) -> Unit,
     val dismiss: (String) -> Unit,
     val refresh: () -> Unit,
@@ -69,13 +68,14 @@ class Session(
     val allowNotifications: () -> Unit,
     /** True while an owner looks at someone else's home page. */
     val viewing: Boolean = false,
+    val storage: StorageDesk = StorageDesk(),
 ) {
     val db get() = sync.db
     fun can(action: Action) = user.can(action)
 
     /** The same data through another person's eyes, with nothing that could be saved or installed. */
     fun viewedAs(other: User) = Session(
-        sync.copy(rejected = emptyList(), pending = emptyList()), other, busy, repo, { _, _ -> }, {}, refresh, {}, { _, _, _ -> }, version, null, {}, {}, {},
+        sync.copy(rejected = emptyList(), pending = emptyList()), other, busy, { _, _ -> }, {}, refresh, {}, { _, _, _ -> }, version, null, {}, {}, {},
         { _, _, _ -> null }, null, {}, {}, health, loadHealth, {}, {}, viewing = true,
     )
 }

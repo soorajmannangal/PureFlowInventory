@@ -39,6 +39,7 @@ class ScreensTest {
         listOf(Save(Instant.now(), "kiran", "Create invoice"), Save(Instant.now().minusSeconds(90_000), "sooraj", "Adjust stock"), Save(Instant.now(), "dev", "Reset password")),
         Usage(4_800, 5_000, 2_048), Release(6, "2.4.0", "x.apk", ""),
     )
+    private var desk by mutableStateOf(StorageDesk())
     private var idSecret by mutableStateOf<String?>(null)
 
     /** Stands in for the camera and gallery: every request is answered with [picture] at once. */
@@ -95,9 +96,9 @@ class ScreensTest {
     private fun show(username: () -> String, start: String = "home", pending: List<Op> = emptyList(), offline: Boolean = false, update: UpdateState? = null) = rule.setContent {
         PureFlowTheme { CompositionLocalProvider(LocalInlineDialogs provides true, LocalActivityResultRegistryOwner provides pictures) {
             MainScreen(
-                Session(SyncState(db, true, pending, emptyList(), offline = offline), db.users.getValue(username()), false, "o/data",
+                Session(SyncState(db, true, pending, emptyList(), offline = offline), db.users.getValue(username()), false,
                     { op, done -> try { apply(op); lastError = null; done() } catch (e: RuleException) { lastError = e.message } },
-                    {}, {}, {}, { _, _, _ -> }, "2.0.0", update, { updateTaps++ }, {}, { shareTaps++ }, { u, key, _ -> "PF1.${u.username}.$key" }, idSecret, {}, {}, health, {}, { op -> apply(op) }, {}),
+                    {}, {}, {}, { _, _, _ -> }, "2.0.0", update, { updateTaps++ }, {}, { shareTaps++ }, { u, key, _ -> "PF1.${u.username}.$key" }, idSecret, {}, {}, health, {}, { op -> apply(op) }, {}, storage = desk),
                 remember { SnackbarHostState() }, start,
             )
         } }
@@ -315,10 +316,40 @@ class ScreensTest {
     @Test @org.robolectric.annotation.Config(qualifiers = "+night") fun `dark mode`() { show("sooraj"); shot("home-dark"); tap("Requests"); shot("requests-dark") }
 
     @Test fun `setup code with a separate key`() {
-        show("sooraj", "users"); tap("Kiran"); tap("Set up their phone"); tap("They are here"); rule.onNode(isToggleable()).performScrollTo().performClick(); rule.waitForIdle()
+        show("dev", "users"); tap("Kiran"); tap("Set up their phone"); tap("They are here"); rule.onNode(isToggleable()).performScrollTo().performClick(); rule.waitForIdle()
         rule.onNodeWithContentDescription("Setup code for Kiran").assertDoesNotExist()
         type("GitHub key", "github_pat_example")
         rule.onNodeWithContentDescription("Setup code for Kiran").assertExists(); shot("setup-code")
+    }
+
+    @Test fun `owners and staff never see where the data is`() {
+        show("sooraj", "users"); tap("Kiran"); tap("Set up their phone"); rule.onNode(isToggleable()).assertDoesNotExist()
+        rule.onNodeWithText("GitHub", substring = true).assertDoesNotExist()
+    }
+
+    @Test fun `an owner cannot open data storage by address`() { show("sooraj", "storage"); rule.onNodeWithText("This page is only for the engineering admin.").assertExists() }
+
+    @Test fun `admin moves the data once every phone is ready`() {
+        var moved: Triple<String, String, List<String>>? = null
+        desk = StorageDesk("o/data", move = { repo, key, phones, done -> moved = Triple(repo, key, phones.map { it.id }); done() })
+        apply(CheckIn("d1", "kiran", at, Device("p1", "kiran", "2.7.0", 10, "Pixel 8", "16", at, publicKey = "k")))
+        apply(CheckIn("d2", "sooraj", at, Device("p2", "sooraj", "2.6.0", 9, "Vivo V2348", "16", at)))
+        show("dev", "more"); tap("Data storage"); shot("storage"); tap("Move the data or replace the key")
+        type("Repository (account/name)", "https://github.com/shop/data"); type("GitHub key", "github_pat_x")
+        rule.onNodeWithText("Update PureFlow on Sooraj's Vivo V2348", substring = true).performScrollTo().assertExists(); shot("storage-phones")
+        rule.onNodeWithText("Move the data").assertIsNotEnabled()
+        rule.onAllNodes(isToggleable())[if (db.devices.values.sortedByDescending { it.lastSeen }.first().id == "p2") 0 else 1].performScrollTo().performClick(); rule.waitForIdle()
+        tap("Move the data"); shot("storage-confirm"); tap("Move")
+        assertEquals(Triple("shop/data", "github_pat_x", listOf("p1")), moved)
+    }
+
+    @Test fun `admin sees which phones have moved and what was saved in the old place`() {
+        desk = StorageDesk("shop/data", oldPlace = OldPlace.Open("o/data", listOf(Save(Instant.now(), "kiran", "New invoice"))))
+        db = db.with(mapOf(Move("m1", "dev", at, "shop/data", mapOf("p1" to "x", "p2" to "x")).file()))
+        apply(CheckIn("d1", "kiran", at, Device("p1", "kiran", "2.7.0", 10, "Pixel 8", "16", at, publicKey = "k", moveId = "m1")))
+        apply(CheckIn("d2", "sooraj", at, Device("p2", "sooraj", "2.7.0", 10, "Vivo V2348", "16", at, publicKey = "k")))
+        show("dev", "storage"); rule.onNodeWithText("1 of 2 phones have changed over").assertExists()
+        rule.onNodeWithText("1 saved there after the move").performScrollTo().assertExists(); shot("storage-moved")
     }
 
     @Test fun `owner never meets the engineering admin`() {

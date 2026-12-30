@@ -29,6 +29,9 @@ import okhttp3.Response
 data class Snapshot(val commit: String, val tree: String, val files: Map<String, String>)
 
 interface Remote {
+    /** "account/name". */
+    val repo: String
+
     /** Returns [known] itself when nothing has changed. */
     fun pull(known: Snapshot?): Snapshot
 
@@ -39,7 +42,7 @@ interface Remote {
 /** One save, as GitHub's history recorded it. */
 data class Save(val at: Instant, val by: String, val what: String) {
     /** False for phone reports and messages, which say nothing about the shop's work. */
-    val isWork: Boolean get() = what !in setOf(CheckIn.SUMMARY, SendMessage.SUMMARY, ReadMessages.SUMMARY)
+    val isWork: Boolean get() = what !in setOf(CheckIn.SUMMARY, SendMessage.SUMMARY, ReadMessages.SUMMARY, Move.COPY, Move.MOVE, Move.NEW_KEY)
 }
 
 /** [left] of [limit] requests remain this hour, shared by every phone. */
@@ -51,12 +54,13 @@ class ConflictException : Exception("Someone else saved first")
 class AccessException(message: String) : Exception(message)
 
 class GitHubRemote(
-    private val repo: String,
-    private val branch: String,
-    private val token: String,
+    override val repo: String,
+    val branch: String,
+    val token: String,
     private val api: String = "https://api.github.com",
     private val client: OkHttpClient = defaultClient,
 ) : Remote {
+    val address get() = Address(repo, branch, token)
     private var etag: String? = null
     private var etagCommit: String? = null
 
@@ -76,15 +80,17 @@ class GitHubRemote(
     }
 
     override fun commit(base: Snapshot, changes: Map<String, String?>, message: String, author: String): Snapshot {
-        val tree = postJson("/git/trees", buildJsonObject {
-            put("base_tree", base.tree)
-            put("tree", buildJsonArray {
-                for ((path, text) in changes) add(buildJsonObject {
-                    put("path", path); put("mode", "100644"); put("type", "blob")
-                    if (text == null) put("sha", JsonNull) else put("content", text)
+        val tree = batches(changes).fold(base.tree) { tree, batch ->
+            postJson("/git/trees", buildJsonObject {
+                put("base_tree", tree)
+                put("tree", buildJsonArray {
+                    for ((path, text) in batch) add(buildJsonObject {
+                        put("path", path); put("mode", "100644"); put("type", "blob")
+                        if (text == null) put("sha", JsonNull) else put("content", text)
+                    })
                 })
-            })
-        }).text("sha")
+            }).text("sha")
+        }
         val commit = postJson("/git/commits", buildJsonObject {
             put("message", message)
             put("tree", tree)
@@ -99,6 +105,24 @@ class GitHubRemote(
         }
         return Snapshot(commit, tree, base.files.changedBy(changes))
     }
+
+    /** A copy of the whole shop is too large for one request. An ordinary save always fits in one. */
+    private fun batches(changes: Map<String, String?>): List<List<Map.Entry<String, String?>>> {
+        val result = mutableListOf(mutableListOf<Map.Entry<String, String?>>())
+        var size = 0
+        for (change in changes.entries) {
+            val length = change.value?.length ?: 0
+            if (result.last().isNotEmpty() && (size + length > MAX_BATCH_CHARS || result.last().size >= MAX_BATCH_FILES)) {
+                result += mutableListOf<Map.Entry<String, String?>>()
+                size = 0
+            }
+            result.last() += change
+            size += length
+        }
+        return result
+    }
+
+    fun messageOf(commit: String): String = getJson("/git/commits/$commit").text("message")
 
     /** Every save since [since], newest first. Reads at most 500. */
     fun history(since: Instant): List<Save> = buildList {
@@ -128,7 +152,7 @@ class GitHubRemote(
         if (usable != null) request.header("If-None-Match", usable)
         call(request.build()).use { r ->
             if (r.code == 304) return knownCommit!!
-            if (r.code == 409) throw AccessException("The data repository is empty. It has to be set up first")
+            if (r.code == 409) throw AccessException("The shop's data has not been set up yet")
             check(r)
             val sha = parse(r).obj("object").text("sha")
             etag = r.header("ETag")
@@ -181,19 +205,58 @@ class GitHubRemote(
         val limited = r.code == 429 || r.header("x-ratelimit-remaining") == "0" || r.header("retry-after") != null
         throw when {
             r.code == 401 -> AccessException("This phone's key no longer works. Ask the owner for a new setup code")
-            limited || r.code >= 500 -> IOException("GitHub is busy. Saving will be tried again shortly")
-            r.code == 403 || r.code == 404 -> AccessException("This phone's key cannot open the data repository")
+            limited || r.code >= 500 -> IOException("The data storage is busy. Saving will be tried again shortly")
+            r.code == 403 || r.code == 404 -> AccessException("This phone's key cannot open the shop's data")
             else -> IOException("GitHub refused the request (${r.code})")
         }
     }
 
-    private fun JsonObject.body() = toString().toRequestBody("application/json".toMediaType())
+    private fun JsonObject.body() = toString().toRequestBody(JSON)
     private fun JsonObject.obj(key: String): JsonObject = getValue(key).jsonObject
     private fun JsonObject.text(key: String): String = getValue(key).jsonPrimitive.content
 
     companion object {
         /** Beyond this many changed files, one zip download is cheaper than one request per file. */
         private const val MAX_SINGLE_DOWNLOADS = 20
+
+        private const val MAX_BATCH_CHARS = 2_000_000
+        private const val MAX_BATCH_FILES = 200
+
+        /**
+         * Checks a repository the engineering admin has just entered, and starts it if it is still empty.
+         * Throws [AccessException] saying what to correct.
+         */
+        fun connect(repo: String, token: String, api: String = "https://api.github.com", client: OkHttpClient = defaultClient): GitHubRemote {
+            val probe = GitHubRemote(repo, "", token, api, client)
+            val info = probe.call(probe.request("").build()).use { r ->
+                when (r.code) {
+                    401 -> throw AccessException("GitHub does not accept this key. Copy it again, or make a new one")
+                    403, 404 -> if (r.header("x-ratelimit-remaining") != "0") throw AccessException("This key cannot open $repo. Check the name, and that the key was made for this repository")
+                }
+                probe.check(r)
+                probe.parse(r)
+            }
+            if (!info.getValue("private").jsonPrimitive.boolean) throw AccessException("$repo is public, so anyone could read the shop's data. Make it private first")
+            val branch = info.getValue("default_branch").jsonPrimitive.content
+            val remote = GitHubRemote(info.getValue("full_name").jsonPrimitive.content, branch, token, api, client)
+            val started = remote.call(remote.request("/git/ref/heads/$branch").build()).use { r ->
+                if (r.code != 404 && r.code != 409) remote.check(r)
+                r.isSuccessful
+            }
+            // Either request also proves that the key may save. GitHub refuses the second one in an empty repository.
+            val test = if (started) remote.request("/git/blobs").post(buildJsonObject { put("content", "PureFlow") }.toString().toRequestBody(JSON))
+            else remote.request("/contents/README.md").put(buildJsonObject {
+                put("message", "Start")
+                put("content", Base64.getEncoder().encodeToString("# PureFlow data\n\nThe PureFlow app's live data. Keep this repository private, and do not edit it by hand.\n".encodeToByteArray()))
+            }.toString().toRequestBody(JSON))
+            remote.call(test.build()).use { r ->
+                if (r.code == 403 || r.code == 404) throw AccessException("This key can read $repo but not save to it. It needs Contents: Read and write")
+                remote.check(r)
+            }
+            return remote
+        }
+
+        private val JSON = "application/json".toMediaType()
 
         val defaultClient: OkHttpClient = OkHttpClient.Builder()
             .connectTimeout(15, TimeUnit.SECONDS)

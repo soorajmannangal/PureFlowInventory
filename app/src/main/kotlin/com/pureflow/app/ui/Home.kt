@@ -198,7 +198,7 @@ private fun Hero(s: Session, figures: List<Pair<String, String>>, go: (String) -
             s.sync.syncing -> R.drawable.ic_sync to "Syncing"
             s.sync.accessProblem != null || s.sync.offline -> R.drawable.ic_cloud_off to "Not connected"
             s.sync.pending.isNotEmpty() -> R.drawable.ic_sync to "Waiting to sync"
-            else -> R.drawable.ic_cloud_done to "Everything is saved to GitHub"
+            else -> R.drawable.ic_cloud_done to "Everything is saved"
         }
         Ic(icon, 16.dp, OnHeaderSoft)
         Text(text, color = OnHeaderSoft, style = MaterialTheme.typography.bodySmall)

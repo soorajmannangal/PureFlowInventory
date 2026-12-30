@@ -102,7 +102,7 @@ fun RequestScreen(s: Session, id: String, go: (String) -> Unit, back: () -> Unit
                 when (r.status) {
                     RequestStatus.PLACED -> TimelineStep(
                         R.drawable.ic_schedule, Tone.WARN, if (technician == null) "Waiting for a technician" else "Waiting for the visit",
-                        if (s.sync.isPending(r.id)) "Not synced to GitHub yet" else "",
+                        if (s.sync.isPending(r.id)) "Not synced yet" else "",
                     )
                     RequestStatus.RESOLVED -> TimelineStep(R.drawable.ic_check_circle, Tone.GOOD, "Resolved", r.resolvedAt?.let(::time) ?: "")
                     RequestStatus.REJECTED -> TimelineStep(R.drawable.ic_cancel, Tone.QUIET, "Rejected: ${r.rejectReason}", r.resolvedAt?.let(::time) ?: "")

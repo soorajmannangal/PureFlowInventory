@@ -47,6 +47,7 @@ fun MoreScreen(s: Session, go: (String) -> Unit) {
             group(
                 "PureFlow app",
                 Entry(R.drawable.ic_phone_android, "Phones", "Versions, speed and crashes") { go("phones") }.takeIf { s.can(Action.RUN_APP) },
+                Entry(R.drawable.ic_storage, "Data storage", "Where the data is kept, keys and backup") { go("storage") }.takeIf { s.can(Action.RUN_APP) },
                 Entry(R.drawable.ic_restart_alt, "Test mode and reset", "Start again from zero") { go("reset") }.takeIf { s.can(Action.RUN_APP) },
             )
             group(

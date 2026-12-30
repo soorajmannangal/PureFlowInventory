@@ -30,7 +30,7 @@ private fun qr(text: String): ImageBitmap {
     return Bitmap.createBitmap(pixels, m.width, m.height, Bitmap.Config.ARGB_8888).asImageBitmap()
 }
 
-private const val NEW_KEY_PAGE = "https://github.com/settings/personal-access-tokens/new?name=PureFlow&expires_in=366&contents=write"
+const val NEW_KEY_PAGE = "https://github.com/settings/personal-access-tokens/new?name=PureFlow&expires_in=366&contents=write"
 
 private enum class Way(val label: String) { SEND("Send to them"), SCAN("They are here") }
 
@@ -83,10 +83,11 @@ fun SetupCodeScreen(s: Session, username: String, back: () -> Unit) {
             }
             Panel {
                 Item("Send it only to ${u.name}", "Whoever has this code can open the shop's data.", leading = { IconTile(R.drawable.ic_shield, Tone.WARN) })
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                // Owners need not know where the data is; their codes pass on this phone's own connection.
+                if (s.user.admin) Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Text("Use a separate GitHub key")
-                        Hint(if (ownKey) "Only the owner of the GitHub account can make one, for the pureflow-data repository." else "Otherwise this phone's key is shared, and a lost phone means replacing it on all of them.")
+                        Hint(if (ownKey) "Make it in the GitHub account that holds the data." else "Otherwise this phone's key is shared, and a lost phone means replacing it on all of them.")
                     }
                     Switch(ownKey, { ownKey = it })
                 }

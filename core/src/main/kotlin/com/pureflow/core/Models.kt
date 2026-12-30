@@ -58,6 +58,10 @@ data class Device(
     val syncMs: Long? = null,
     /** Newest first. */
     val crashes: List<Crash> = emptyList(),
+    /** Locks a new [Address] so only this phone can open it. Null on versions before 2.7, which cannot follow a [Move]. */
+    val publicKey: String? = null,
+    /** The last [Move] this phone followed. */
+    val moveId: String? = null,
 )
 
 @Serializable

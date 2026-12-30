@@ -44,11 +44,14 @@ data class SyncState(
 enum class SaveResult { SAVED, WAITING }
 
 class SyncEngine(
-    private val remote: Remote,
+    remote: Remote,
     private val file: File,
     private val io: CoroutineDispatcher = Dispatchers.IO,
     private val retryDelay: (attempt: Int) -> Long = { 150L * it + Random.nextLong(250) },
+    /** Where this phone goes for a [Move], or null if it has already followed it or was left out. */
+    private val follow: (Move) -> Follow? = { null },
 ) {
+    @Volatile private var remote = remote
     private val syncLock = Mutex()
     private val storeLock = Any()
     private var stored: Stored = load()
@@ -82,6 +85,7 @@ class SyncEngine(
             try {
                 pull()
                 while (true) {
+                    followMoves()
                     val op = synchronized(storeLock) { stored.pending.firstOrNull() } ?: break
                     send(op)
                 }
@@ -108,6 +112,65 @@ class SyncEngine(
         return fresh
     }
 
+    /** Goes where the data has gone. Saves still waiting on this phone are kept and sent there. */
+    private fun followMoves() {
+        while (true) {
+            val known = synchronized(storeLock) { stored.snapshot }!!
+            val move = Move.of(known.files) ?: return
+            val next = follow(move)
+            if (next == null) {
+                if (!move.isTo(remote.repo)) throw AccessException("The shop's data has moved. Ask the owner for a new setup code")
+                return
+            }
+            // Opened first: a phone never leaves the old place for one it cannot reach.
+            val fresh = next.remote.pull(known.takeIf { move.isTo(remote.repo) })
+            next.adopt()
+            remote = next.remote
+            change { it.copy(snapshot = fresh) }
+        }
+    }
+
+    /**
+     * Copies all data to [target] and tells every phone in [move] to go there, or only announces a new
+     * key if [target] is where the data already is. The announcement is accepted only if nobody saved
+     * since the copy was made, so no save can be left behind; otherwise the difference is copied too.
+     * Until then nothing changes for anyone. Call [sync] afterwards to follow the move on this phone.
+     */
+    suspend fun moveTo(target: GitHubRemote, move: Move): Unit = withContext(io) {
+        syncLock.withLock {
+            val away = !target.repo.equals(remote.repo, ignoreCase = true)
+            var attempt = 1
+            while (true) {
+                val source = pull()
+                val db = Db(source.files)
+                if (db.users[move.by]?.can(Action.RUN_APP) != true) throw RuleException("Only the engineering admin can do this")
+                if (synchronized(storeLock) { stored.pending.isNotEmpty() }) throw RuleException("Wait until everything on this phone has synced")
+                if (db.move?.isTo(remote.repo) == false) throw RuleException("The data has already moved. Sync this phone first")
+                val mark = move.file()
+                if (away) copy(source.files + mark, target, move.by)
+                try {
+                    val saved = remote.commit(source, mapOf(mark), "${if (away) Move.MOVE else Move.NEW_KEY} (${move.by})", move.by)
+                    change { it.copy(snapshot = saved) }
+                    return@withLock
+                } catch (e: ConflictException) {
+                    if (attempt == MAX_ATTEMPTS) throw RuleException("People are saving a lot right now. Nothing has moved. Try again in a few minutes")
+                    delay(retryDelay(attempt++))
+                }
+            }
+        }
+    }
+
+    private fun copy(files: Map<String, String>, target: GitHubRemote, by: String) {
+        val there = target.pull(null)
+        // A copy that was broken off may be finished, but nobody else's data is ever overwritten.
+        if (there.files.isNotEmpty() && !target.messageOf(there.commit).startsWith(Move.COPY)) {
+            throw RuleException("${target.repo} already holds data. Use an empty repository")
+        }
+        val changes = files.filter { (path, text) -> there.files[path] != text } + (there.files.keys - files.keys).associateWith { null }
+        if (changes.isNotEmpty()) target.commit(there, changes, "${Move.COPY} ($by)", by)
+        if (target.pull(null).files != files) throw IOException("The copy does not match the original")
+    }
+
     private suspend fun send(op: Op) {
         var base = synchronized(storeLock) { stored.snapshot }!!
         var attempt = 1
@@ -130,6 +193,8 @@ class SyncEngine(
                 if (attempt == MAX_ATTEMPTS) throw e
                 delay(retryDelay(attempt++))
                 base = pull()
+                // The data moved in the meantime: this save has to go to the new place.
+                if (Move.of(base.files)?.isTo(remote.repo) == false) return
             }
         }
     }
@@ -161,8 +226,18 @@ class SyncEngine(
         Files.move(temp.toPath(), file.toPath(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
     }
 
-    private companion object {
-        const val MAX_ATTEMPTS = 8
-        val json = Json { ignoreUnknownKeys = true }
+    companion object {
+        private const val MAX_ATTEMPTS = 8
+        private val json = Json { ignoreUnknownKeys = true }
+
+        /**
+         * Prepares [file] for a setup code that leads to another repository. Unsent saves are kept only
+         * if the data this phone knows has moved, because then the new place is the same shop.
+         */
+        fun changePlace(file: File) {
+            val old = if (file.exists()) json.decodeFromString(Stored.serializer(), file.readText()) else return
+            if (old.pending.isEmpty() || Move.of(old.snapshot?.files.orEmpty()) == null) file.delete()
+            else file.writeText(json.encodeToString(Stored.serializer(), old.copy(snapshot = null)))
+        }
     }
 }
