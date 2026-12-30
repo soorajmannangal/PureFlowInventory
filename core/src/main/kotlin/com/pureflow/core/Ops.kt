@@ -345,7 +345,7 @@ data class SaveUser(
         rule(!u.admin || u.role == Role.OWNER) { "An engineering admin has full access" }
         if (isNew) {
             rule(USERNAME.matches(u.username)) { "Use 2 to 31 small letters, digits, dots or dashes for the username" }
-            rule(before == null) { "The username \"${u.username}\" is already taken" }
+            rule(before == null && u.username !in db.formerUsers) { "The username \"${u.username}\" is already taken" }
         } else {
             rule(before != null) { "User not found" }
         }
@@ -355,7 +355,7 @@ data class SaveUser(
         val files = mutableMapOf<String, String>()
         if (newTechnician != null && newTechnician.id !in db.technicians) {
             val t = newTechnician.copy(name = name(newTechnician.name, "technician's name"))
-            unique(db.technicians.values, t.id, t.name, "Technician", Technician::id, Technician::name)
+            unique(db.technicians.values.filter { it.active }, t.id, t.name, "Technician", Technician::id, Technician::name)
             files += Folders.technicians.write(t)
         }
         if (u.role == Role.TECHNICIAN) {
@@ -449,6 +449,33 @@ data class SetIdKey(override val id: String, override val by: String, override v
         user.need(Action.MANAGE_USERS)
         rule(db.idKey?.id == replaces) { "Another owner has already set this up" }
         return mapOf(Folders.ID_KEY to PrettyJson.encodeToString(IdKey.serializer(), key) + "\n")
+    }
+}
+
+/**
+ * Removes a login for good. Records they made stay, with their name. Their open jobs go back to
+ * "not assigned". Nobody can delete themselves, so an owner always remains when owners delete each other.
+ */
+@Serializable @SerialName("delete-user")
+data class DeleteUser(override val id: String, override val by: String, override val at: String, val username: String, val name: String) : Op() {
+    override val summary get() = "Delete user $name"
+    override fun run(db: Db, user: User): Map<String, String?> {
+        if (username !in db.users && username in db.formerUsers) return emptyMap()
+        user.need(Action.MANAGE_USERS)
+        rule(username != by) { "You cannot delete your own account" }
+        val target = db.users[username]?.takeIf { user.canSee(it) } ?: throw RuleException("User not found")
+        val files = mutableMapOf<String, String?>(
+            Folders.users.path(username) to null,
+            Folders.formerUsers.write(FormerUser(username, target.name, target.role, target.admin, at, by)),
+        )
+        val theirs = listOf(Folders.profiles.path(username), Folders.idCards.path(username)) + db.devices.values.filter { it.username == username }.map { Folders.devices.path(it.id) }
+        theirs.filter { it in db.files }.associateWithTo(files) { null }
+        val technician = db.technicians[target.technicianId]
+        if (technician != null && db.users.values.none { it.username != username && it.technicianId == technician.id }) {
+            files += Folders.technicians.write(technician.copy(active = false))
+            for (r in db.requests.values) if (r.technicianId == technician.id && r.status == RequestStatus.PLACED) files += Folders.requests.write(r.copy(technicianId = null))
+        }
+        return files
     }
 }
 

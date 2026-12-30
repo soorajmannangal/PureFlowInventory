@@ -98,7 +98,7 @@ private fun PersonItem(s: Session, u: User, onClick: (() -> Unit)?) {
     )
 }
 
-private enum class Ask { RESET, DEACTIVATE }
+private enum class Ask { RESET, DEACTIVATE, DELETE }
 
 @Composable
 fun UserScreen(s: Session, username: String, go: (String) -> Unit, back: () -> Unit) {
@@ -135,12 +135,15 @@ fun UserScreen(s: Session, username: String, go: (String) -> Unit, back: () -> U
                 if (self) Item("Change your password", "", leading = { IconTile(R.drawable.ic_lock_reset) }, end = { Chevron() }) { go("password") }
                 else if (u.password != null) Item("Reset password", "They choose a new one when they next open the app", leading = { IconTile(R.drawable.ic_lock_reset) }, end = { Chevron() }) { ask = Ask.RESET }
             }
-            if (self) return@PageColumn Hint("This is your own login. Only another owner can change your role or deactivate you.")
+            if (self) return@PageColumn Hint("This is your own login. Only another owner can change your role, deactivate or delete you.")
             if (u.active) OutlinedButton({ ask = Ask.DEACTIVATE }, Modifier.fillMaxWidth(), enabled = !s.busy, colors = ButtonDefaults.outlinedButtonColors(contentColor = Tone.BAD.strong())) {
                 Text("Deactivate user")
             } else {
                 Panel { Hint("This login is switched off. Old requests and invoices keep the name. If their phone had its own GitHub key, delete that key on GitHub too.") }
                 Button({ save(u.copy(active = true)) }, Modifier.fillMaxWidth(), enabled = !s.busy) { Text("Activate again") }
+            }
+            TextButton({ ask = Ask.DELETE }, Modifier.fillMaxWidth(), enabled = !s.busy, colors = ButtonDefaults.textButtonColors(contentColor = Tone.BAD.strong())) {
+                Ic(R.drawable.ic_delete, 18.dp); Spacer(Modifier.width(8.dp)); Text("Delete user")
             }
         }
     }
@@ -153,6 +156,19 @@ fun UserScreen(s: Session, username: String, go: (String) -> Unit, back: () -> U
         Ask.DEACTIVATE -> ConfirmDialog(
             "Deactivate ${u?.name}?", "PureFlow locks on their phone the next time it syncs. You can activate them again at any time.", "Deactivate", { ask = null },
         ) { ask = null; u?.let { save(it.copy(active = false)) } }
+        Ask.DELETE -> if (u != null) {
+            val jobs = s.db.requests.values.count { u.technicianId != null && it.technicianId == u.technicianId && it.status == RequestStatus.PLACED }
+            val lastOwner = u.role == Role.OWNER && !u.admin && s.db.users.values.none { it.active && it.role == Role.OWNER && !it.admin && it.username != username }
+            ConfirmDialog("Delete ${u.name}?", listOfNotNull(
+                "Their login, profile and ID card are removed, and PureFlow locks on their phone. This cannot be undone.",
+                "Requests, invoices and messages keep their name.",
+                if (jobs == 0) null else if (jobs == 1) "1 open job goes back to Not assigned." else "$jobs open jobs go back to Not assigned.",
+                "This is the shop's last owner. Only you could add a new one.".takeIf { lastOwner },
+            ).joinToString("\n\n"), "Delete", { ask = null }) {
+                ask = null
+                s.save(DeleteUser(newId(), s.user.username, nowIso(), username, u.name), back)
+            }
+        }
     }
 }
 
@@ -178,8 +194,9 @@ fun UserFormScreen(s: Session, username: String?, newRole: String?, technicianId
     var technician by remember { mutableStateOf(start) }
     var phone by remember { mutableStateOf("") }
     val self = username == s.user.username
-    val login = username ?: typed ?: suggestUsername(name, s.db.users.keys)
-    val taken = isNew && login in s.db.users
+    val used = s.db.users.keys + s.db.formerUsers.keys
+    val login = username ?: typed ?: suggestUsername(name, used)
+    val taken = isNew && login in used
     val usable = SaveUser.USERNAME.matches(login)
     val linked = s.db.users.values.filter { it.active && it.username != username }.mapNotNull { it.technicianId }
     val free = s.db.activeTechnicians().filter { it.id !in linked }

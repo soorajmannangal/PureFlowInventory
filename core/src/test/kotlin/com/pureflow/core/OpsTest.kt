@@ -223,6 +223,32 @@ class OpsTest {
         run(SetTestMode(id(), "admin", AT, true)); run(ResetData(id(), "admin", AT, false)); assertTrue(db.chats.isEmpty())
     }
 
+    private fun delete(who: String, by: String) = DeleteUser(id(), by, AT, who, who)
+
+    @Test fun `deleting a technician keeps records and frees open jobs`() {
+        run(invoice(qty = 2)); run(SendMessage(id(), "kiran", AT, "owner", "Hi")); run(SaveProfile(id(), "kiran", AT, Profile("kiran", "9847000001")))
+        run(CheckIn(id(), "kiran", AT, Device("d1", "kiran", "2.6.0", 9, "Pixel", "16", AT)))
+        val r = ServiceRequest("job", db.customers.keys.first(), db.brands.keys.first(), db.models.keys.first(), "Leak", false, AT.take(10), technicianId = "t1", createdBy = "owner", createdAt = AT)
+        db = db.with(mapOf(Folders.requests.write(r)))
+        val op = delete("kiran", "owner"); run(op); assertEquals(emptyMap(), op.apply(db))
+        assertFalse("kiran" in db.users); assertTrue(db.profiles.isEmpty() && db.devices.isEmpty()); assertNull(db.requests.getValue("job").technicianId)
+        assertFalse(db.technicians.getValue("t1").active); assertEquals(1, db.invoices.size)
+        val owner = db.users.getValue("owner")
+        assertEquals("Kiran", db.personName("kiran", owner)); assertFalse(db.conversations("owner").single().with.active)
+        assertTrue(db.team(owner).none { it.technicianId == "t1" })
+        assertContains(refused(SendMessage(id(), "kiran", AT, "owner", "Hi")), "no longer active")
+        assertContains(refused(user(User("kiran", "Kiran", Role.ACCOUNTANT), true)), "already taken")
+        run(SaveUser(id(), "owner", AT, User("kiran2", "Kiran", Role.TECHNICIAN, technicianId = "t9"), true, Technician("t9", "Kiran")))
+    }
+
+    @Test fun `who can delete whom`() {
+        run(user(User("owner2", "Second", Role.OWNER), true))
+        assertContains(refused(delete("owner", "owner")), "your own"); assertContains(refused(delete("admin", "admin")), "your own")
+        assertContains(refused(delete("admin", "owner")), "not found"); assertContains(refused(delete("owner", "office")), "role"); assertContains(refused(delete("office", "kiran")), "role")
+        run(delete("owner2", "owner")); assertContains(refused(delete("owner", "owner2")), "no longer active")
+        run(delete("owner", "admin")); assertTrue(db.users.getValue("admin").active)
+    }
+
     @Test fun `a phone reports only for its own user`() {
         fun d(u: String) = Device("d1", u, "2.4.0", 6, "Pixel", "16", AT)
         run(CheckIn(id(), "kiran", AT, d("kiran"))); assertEquals("kiran", db.devices.getValue("d1").username)

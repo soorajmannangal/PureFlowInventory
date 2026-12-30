@@ -21,7 +21,7 @@ ID cards in staff profiles are encrypted before they are saved (`core/.../IdVaul
 
 1. On GitHub, create a fine-grained personal access token for the data repository only, with **Contents: Read and write**.
 2. First phone: add the first owner with `tools/admin.py`, commit and push the data repository, then choose *Owner: connect with a GitHub key* in the app.
-3. Everyone else: an owner opens *Users*, picks the role and sends the setup message, or lets the person scan the code on the screen. An owner can also edit, reset or deactivate users there.
+3. Everyone else: an owner opens *Users*, picks the role and sends the setup message, or lets the person scan the code on the screen. An owner can also edit, reset, deactivate or delete users there. Nobody can delete themselves, and a deleted username is never reused (`data/former-users`).
 
 ## Building
 

@@ -84,7 +84,7 @@ private fun Ticks(s: Session, m: ChatMessage, tint: Color = MaterialTheme.colorS
 @Composable
 fun ChatScreen(s: Session, username: String, back: () -> Unit) {
     val me = s.user
-    val other = s.db.users[username]?.takeIf { s.db.canMessage(me, it) || s.db.messages(me.username, username).isNotEmpty() }
+    val other = s.db.person(username)?.takeIf { s.db.canMessage(me, it) || s.db.messages(me.username, username).isNotEmpty() }
         ?: return Page("Messages", back) { padding -> PageColumn(padding) { Hint("You cannot write to this person.") } }
     val messages = remember(s.db, me, username) { s.db.messages(me.username, username) }
     val visible = LocalLifecycleOwner.current.lifecycle.currentStateAsState().value.isAtLeast(Lifecycle.State.RESUMED)

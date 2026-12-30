@@ -109,7 +109,7 @@ fun LoadingScreen(snackbar: SnackbarHostState, sync: SyncState, onRetry: () -> U
 
 @Composable
 fun LockedScreen(snackbar: SnackbarHostState, username: String, onRetry: () -> Unit) =
-    Entry(snackbar, "No access", "The login \"$username\" is not active. Please speak to the owner.") { BigButton("Check again", false, onClick = onRetry) }
+    Entry(snackbar, "No access", "The login \"$username\" is switched off or was deleted. Please speak to the owner.") { BigButton("Check again", false, onClick = onRetry) }
 
 @Composable
 fun ChoosePasswordScreen(snackbar: SnackbarHostState, user: User, busy: Boolean, onChoose: (String) -> Unit) {

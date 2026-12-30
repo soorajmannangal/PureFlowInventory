@@ -27,7 +27,7 @@ fun Db.messages(a: String, b: String): List<ChatMessage> {
 
 /** The conversations of [me], latest first. */
 fun Db.conversations(me: String): List<Conversation> = chats.values.filter { me in it.people }.groupBy { it.people }.mapNotNull { (people, days) ->
-    val other = users[people.first { it != me }] ?: return@mapNotNull null
+    val other = person(people.first { it != me }) ?: return@mapNotNull null
     val messages = days.flatMap { it.messages }
     Conversation(other, messages.maxByOrNull { it.at } ?: return@mapNotNull null, messages.count { it.from != me && it.readAt == null })
 }.sortedByDescending { it.last.at }

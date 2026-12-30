@@ -34,6 +34,10 @@ data class User(
     val title: String get() = if (admin) "Engineering admin" else role.label
 }
 
+/** Kept when a user is deleted, so old records still show their name and nobody else gets their username. */
+@Serializable
+data class FormerUser(val username: String, val name: String, val role: Role, val admin: Boolean = false, val deletedAt: String, val deletedBy: String)
+
 /** Settings of the whole shop. After a reset, saves made before [resetAt] are refused. */
 @Serializable
 data class AppSettings(val testMode: Boolean = false, val resetId: String? = null, val resetAt: String? = null)

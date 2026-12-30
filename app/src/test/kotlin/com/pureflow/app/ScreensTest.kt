@@ -230,8 +230,15 @@ class ScreensTest {
         tap("Activate again"); assertTrue(db.users.getValue("kiran").active)
     }
 
+    @Test fun `owner deletes a technician`() {
+        show("sooraj", "users"); tap("Kiran"); rule.onNodeWithText("Delete user").performScrollTo(); shot("user-delete"); tap("Delete user")
+        rule.onNodeWithText("1 open job goes back to Not assigned.", substring = true).assertExists(); shot("user-delete-confirm"); tap("Delete"); assertNull(lastError)
+        assertFalse("kiran" in db.users); rule.onNodeWithText("Your staff").assertExists(); rule.onNodeWithText("Kiran").assertDoesNotExist()
+    }
+
     @Test fun `an owner cannot lock themselves out`() {
         show("sooraj", "users"); tap("Sooraj (you)")
+        rule.onNodeWithText("Delete user").assertDoesNotExist()
         rule.onNodeWithText("Deactivate user").assertDoesNotExist()
     }
 

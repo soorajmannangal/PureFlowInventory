@@ -14,6 +14,7 @@ class Folder<T>(val dir: String, val serializer: KSerializer<T>, val idOf: (T) -
 
 object Folders {
     val users = Folder("users", User.serializer()) { it.username }
+    val formerUsers = Folder("data/former-users", FormerUser.serializer()) { it.username }
     val profiles = Folder("data/profiles", Profile.serializer()) { it.username }
     val idCards = Folder("data/id-cards", IdCard.serializer()) { it.username }
     val devices = Folder("data/devices", Device.serializer()) { it.id }
@@ -41,6 +42,7 @@ class Db(val files: Map<String, String>) {
     val unreadable: List<String>
 
     val users: Map<String, User>
+    val formerUsers: Map<String, FormerUser>
     val profiles: Map<String, Profile>
     val devices: Map<String, Device>
     val brands: Map<String, Brand>
@@ -72,6 +74,7 @@ class Db(val files: Map<String, String>) {
             }
         }
         users = load(Folders.users)
+        formerUsers = load(Folders.formerUsers)
         profiles = load(Folders.profiles)
         devices = load(Folders.devices)
         brands = load(Folders.brands)
@@ -128,9 +131,12 @@ class Db(val files: Map<String, String>) {
     val nextInvoiceNumber: Int
         get() = maxOf(counters.lastInvoice, invoices.values.maxOfOrNull { it.number } ?: 0) + 1
 
+    /** A user, or a deleted one as an inactive user, for showing what they left behind. */
+    fun person(username: String): User? = users[username] ?: formerUsers[username]?.let { User(it.username, it.name, it.role, active = false, admin = it.admin) }
+
     /** A person's name as [viewer] may see it; the engineering admin stays anonymous to the shop. */
     fun personName(username: String, viewer: User): String {
-        val u = users[username] ?: return username
+        val u = person(username) ?: return username
         return if (viewer.canSee(u)) u.name else "PureFlow support"
     }
 
