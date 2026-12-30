@@ -305,6 +305,14 @@ class ScreensTest {
 
     @Test @org.robolectric.annotation.Config(qualifiers = "+night") fun `dark mode`() { show("sooraj"); shot("home-dark"); tap("Requests"); shot("requests-dark") }
 
+    @Test fun `the setup message fits new and existing users`() {
+        val code = SetupCode("a/b", username = "kiran", token = "t")
+        val existing = setupMessage(db.users.getValue("kiran"), code.encode()); val new = setupMessage(db.users.getValue("meera"), code.encode())
+        assertTrue("usual password" in existing && "Install" !in existing && "Choose" !in existing); assertTrue("Install the app" in new && "Choose your own password" in new)
+        assertEquals(listOf(code, code), listOf(existing, new).map { SetupCode.parse(it) })
+        show("sooraj", "setup-code/kiran"); rule.onNodeWithText("They sign in with their usual password").assertExists(); shot("setup-send-existing")
+    }
+
     @Test fun `setup code with a separate key`() {
         show("dev", "users"); tap("Kiran"); tap("Set up their phone"); tap("They are here"); rule.onNode(isToggleable()).performScrollTo().performClick(); rule.waitForIdle()
         rule.onNodeWithContentDescription("Setup code for Kiran").assertDoesNotExist()

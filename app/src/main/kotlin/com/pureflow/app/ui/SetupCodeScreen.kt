@@ -34,8 +34,21 @@ const val NEW_KEY_PAGE = "https://github.com/settings/personal-access-tokens/new
 
 private enum class Way(val label: String) { SEND("Send to them"), SCAN("They are here") }
 
-private fun Context.sendSetup(u: User, code: String) {
-    val text = """
+/** The message for one person. Whoever has a password already has the app, and keeps that password. */
+fun setupMessage(u: User, code: String): String =
+    if (u.password != null) """
+        |Hello ${u.name}, PureFlow has a new setup code for your phone.
+        |
+        |1. Copy this whole message.
+        |2. In PureFlow, open More and tap "Sign out".
+        |3. Tap "Forgot password or new setup code", then "Paste setup code".
+        |4. Sign in with your usual password.
+        |
+        |This code is only for you. Please do not forward it.
+        |
+        |$code
+    """.trimMargin()
+    else """
         |Hello ${u.name}, here is your PureFlow setup.
         |
         |1. Install the app: $DOWNLOAD_LINK
@@ -47,8 +60,9 @@ private fun Context.sendSetup(u: User, code: String) {
         |
         |$code
     """.trimMargin()
-    startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text), "Send setup to ${u.name}"))
-}
+
+private fun Context.sendSetup(u: User, code: String) =
+    startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, setupMessage(u, code)), "Send setup to ${u.name}"))
 
 /** Connects one person's phone: by a message they paste, or a code they scan. Both hold a GitHub key. */
 @Composable
@@ -68,17 +82,20 @@ fun SetupCodeScreen(s: Session, username: String, back: () -> Unit) {
             Choices(Way.entries, way, { it.label }) { way = it }
             val code = remember(ownKey, key, u) { if (ownKey && key.isBlank()) null else s.setupCode(u, key.trim().takeIf { ownKey }) }
             if (way == Way.SEND) Panel("Send the setup message") {
-                Step(1, "Tap the button and choose WhatsApp or SMS", "The message has the app link and their code.")
-                Step(2, "They install PureFlow and copy the message", "")
-                Step(3, "They tap Paste setup code and choose a password", "Only they know the password. You can reset it later.")
+                val known = u.password != null
+                Step(1, "Tap the button and choose WhatsApp or SMS", if (known) "The message has the steps and their code." else "The message has the app link and their code.")
+                Step(2, if (known) "They copy the message and follow its steps" else "They install PureFlow and copy the message", "")
+                if (known) Step(3, "They sign in with their usual password", "For a new phone, share the app with them first.", "Share app", s.shareApp)
+                else Step(3, "They tap Paste setup code and choose a password", "Only they know the password. You can reset it later.")
                 Button({ code?.let { context.sendSetup(u, it) } }, Modifier.fillMaxWidth().heightIn(min = 52.dp), enabled = code != null) {
                     Ic(R.drawable.ic_send, 18.dp); Spacer(Modifier.width(8.dp)); Text("Send to ${u.name}")
                 }
             } else Panel("Scan with ${u.name}'s phone") {
                 if (code != null) Image(remember(code) { qr(code) }, "Setup code for ${u.name}", Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(16.dp)), filterQuality = FilterQuality.None)
                 Step(1, "Install PureFlow on their phone", "", "Share app", s.shareApp)
-                Step(2, "Tap Scan setup code", "Point their camera at the code above.")
-                Step(3, "They choose a password", "Only they know it. You can reset it later.")
+                Step(2, "Tap Scan setup code", if (u.password != null) "If they are signed in, tap Sign out under More first, then Forgot password or new setup code." else "Point their camera at the code above.")
+                if (u.password != null) Step(3, "They sign in with their usual password", "")
+                else Step(3, "They choose a password", "Only they know it. You can reset it later.")
             }
             Panel {
                 Item("Send it only to ${u.name}", "Whoever has this code can open the shop's data.", leading = { IconTile(R.drawable.ic_shield, Tone.WARN) })
