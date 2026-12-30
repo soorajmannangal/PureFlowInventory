@@ -30,7 +30,6 @@ object Folders {
     val movements = Folder("data/movements", Movement.serializer()) { it.id }
     val chats = Folder("data/chats", ChatDay.serializer()) { it.id }
     const val SETTINGS = "data/app.json"
-    const val ID_KEY = "data/id-key.json"
     const val MOVE = "data/move.json"
     const val COUNTERS = "data/counters.json"
 }
@@ -58,7 +57,6 @@ class Db(val files: Map<String, String>) {
     val movements: Map<String, Movement>
     val chats: Map<String, ChatDay>
     val counters: Counters
-    val idKey: IdKey?
     val settings: AppSettings
     val move: Move?
 
@@ -101,7 +99,6 @@ class Db(val files: Map<String, String>) {
         counters = single(Folders.COUNTERS, Counters.serializer()) ?: Counters()
         settings = single(Folders.SETTINGS, AppSettings.serializer()) ?: AppSettings()
         move = single(Folders.MOVE, Move.serializer())
-        idKey = single(Folders.ID_KEY, IdKey.serializer())
         unreadable = bad
     }
 
@@ -110,14 +107,19 @@ class Db(val files: Map<String, String>) {
 
     fun stock(partId: String): Int = stockByPart[partId] ?: 0
 
+    /** Usernames whose card was encrypted by an older version. */
+    val lockedCards: List<String> by lazy {
+        byDir[Folders.idCards.dir].orEmpty().filter { (_, text) -> LOCKED.containsMatchIn(text) }.map { it.key.substringAfterLast('/').removeSuffix(".json") }
+    }
+
     /** Read only when asked for, because these files are large. Null when there is no card. */
-    fun idCard(username: String): IdCard? = files[Folders.idCards.path(username)]?.let {
+    fun idCard(username: String): IdCardContent? = files[Folders.idCards.path(username)]?.let {
         try {
             PrettyJson.decodeFromString(IdCard.serializer(), it)
         } catch (e: IllegalArgumentException) {
             null
         }
-    }?.takeIf { it.sealed.isNotEmpty() }
+    }?.content
 
     fun profile(username: String): Profile = profiles[username] ?: Profile(username)
 
@@ -145,6 +147,8 @@ class Db(val files: Map<String, String>) {
 
     fun with(changes: Map<String, String?>): Db = if (changes.isEmpty()) this else Db(files.changedBy(changes))
 }
+
+private val LOCKED = Regex("\"sealed\"\\s*:\\s*\"[^\"]")
 
 /** A null text removes the file. */
 fun Map<String, String>.changedBy(changes: Map<String, String?>): Map<String, String> {

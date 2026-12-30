@@ -59,9 +59,16 @@ class SetupStoreTest {
 
     @AfterTest fun stop() = Security.removeProvider("AndroidKeyStore")
 
+    @Test fun `a phone set up by an older version stays set up`() {
+        val lock = SetupStore::class.java.getDeclaredMethod("lock", String::class.java).apply { isAccessible = true }
+        val stored = lock.invoke(SetupStore(context), """{"r":"o/data","b":"main","u":"anu","t":"key","v":"id:secret"}""") as String
+        context.getSharedPreferences("session", Context.MODE_PRIVATE).edit().putString("setup", stored).commit()
+        assertEquals(SetupCode("o/data", "main", "anu", "key"), SetupStore(context).load())
+    }
+
     @Test fun `following a move changes only the address, and nobody is signed out`() {
         val store = SetupStore(context)
-        store.save(SetupCode("o/data", username = "kiran", token = "old-key", idSecret = "id:secret")); store.signedIn = true
+        store.save(SetupCode("o/data", username = "kiran", token = "old-key")); store.signedIn = true
         val report = PhoneReport(context, store)
         val (device, mark) = report.due("kiran", 10, 400)!!
         report.sent(mark); assertNull(report.due("kiran", 10, 400))
@@ -70,7 +77,7 @@ class SetupStoreTest {
         store.follow(move.id, move.addressFor(report.deviceId, store.phoneKey().second)!!)
 
         val again = SetupStore(context)
-        assertEquals(SetupCode("shop/data", "main", "kiran", "new-key", "id:secret"), again.load())
+        assertEquals(SetupCode("shop/data", "main", "kiran", "new-key"), again.load())
         assertTrue(again.signedIn); assertEquals("m1", again.followed)
         assertEquals(Address("o/data", "main", "old-key"), again.previous)
         assertEquals("m1", report.due("kiran", 10, 400)!!.first.moveId)

@@ -56,10 +56,10 @@ class PureFlowApp : Application() {
     @Synchronized
     fun install(code: SetupCode): SyncEngine {
         val current = setupStore.load()
-        // A replacement code for the same person keeps saves that have not been sent yet, and the key to ID cards.
+        // A replacement code for the same person keeps saves that have not been sent yet.
         val samePerson = current != null && current.username == code.username
         if (!samePerson) dataFile.delete() else if (!current.repo.equals(code.repo, ignoreCase = true)) SyncEngine.changePlace(dataFile)
-        setupStore.save(if (samePerson && code.idSecret == null) code.copy(idSecret = current.idSecret) else code)
+        setupStore.save(code)
         engine = null
         return engine()!!
     }

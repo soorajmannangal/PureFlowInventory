@@ -78,7 +78,7 @@ data class Profile(
     /** A small base64 JPEG. */
     val photo: String? = null,
     val idType: IdType? = null,
-    /** The last four characters only. The full number is locked inside the [IdCard]. */
+    /** The last four characters only. The full number is in the [IdCard]. */
     val idLast: String = "",
     val idAddedAt: String? = null,
 ) {
@@ -87,8 +87,11 @@ data class Profile(
     val complete: Boolean get() = done == steps.size
 }
 
-/** An ID card locked with the [IdKey] named by [keyId]. Empty after the card was removed. */
-@Serializable data class IdCard(val username: String, val keyId: String = "", val sealed: String = "")
+/** The pictures are base64 JPEGs. */
+@Serializable data class IdCardContent(val number: String, val front: String, val back: String? = null)
+
+/** An ID card, without [content] after it was removed. Up to 2.7.0 cards were encrypted into [sealed], which nothing opens any more. */
+@Serializable data class IdCard(val username: String, val content: IdCardContent? = null, val sealed: String = "")
 
 @Serializable data class Brand(val id: String, val name: String, val details: String = "")
 @Serializable data class Model(val id: String, val brandId: String, val name: String, val details: String = "")

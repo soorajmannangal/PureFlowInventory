@@ -25,8 +25,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.pureflow.app.R
 import com.pureflow.core.*
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 
 @Composable
 fun ProfileChip(p: Profile) =
@@ -72,9 +70,8 @@ fun ProfileScreen(s: Session, username: String, go: (String) -> Unit, back: () -
                 if (p.idType == null) {
                     EmptySlot("Add an Aadhaar card", "or another ID card", R.drawable.ic_badge) { go("profile/$username/id") }
                 } else {
-                    LockedCard(u, p)
-                    val outdated = s.db.idCard(username)?.keyId != s.db.idKey?.id
-                    if (outdated) Hint("This card was locked with an old key. Please add it again.")
+                    CardSummary(u, p)
+                    if (username in s.db.lockedCards) Hint("An older version saved this card in a way that can no longer be opened. Please add it again.")
                     else if (s.can(Action.MANAGE_USERS)) Button({ go("profile/$username/id/open") }, Modifier.fillMaxWidth()) { Text("Open ID card") }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         FilledTonalButton({ go("profile/$username/id") }, Modifier.weight(1f)) { Text("Replace") }
@@ -83,12 +80,12 @@ fun ProfileScreen(s: Session, username: String, go: (String) -> Unit, back: () -
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Ic(R.drawable.ic_lock, 18.dp, MaterialTheme.colorScheme.onSurfaceVariant)
-                    Hint("ID cards are locked before they are saved. Only the owners and PureFlow support can open them.")
+                    Hint("In PureFlow, only the owners and PureFlow support can open the full card.")
                 }
             }
         }
     }
-    if (removing) ConfirmDialog("Remove this ID card?", "Nobody will see it in PureFlow any more. A locked copy stays in the save history.", "Remove card", { removing = false }) {
+    if (removing) ConfirmDialog("Remove this ID card?", "Nobody will see it in PureFlow any more. A copy stays in the save history.", "Remove card", { removing = false }) {
         removing = false
         s.save(SaveIdCard(newId(), s.user.username, nowIso(), IdCard(username), null, "")) {}
     }
@@ -115,7 +112,7 @@ private val cardBrush = Brush.linearGradient(listOf(Color(0xFF4C3FA0), Color(0xF
 
 /** What everyone allowed here may see of a saved card: its kind and the last four characters. */
 @Composable
-private fun LockedCard(u: User, p: Profile) = Column(
+private fun CardSummary(u: User, p: Profile) = Column(
     Modifier.fillMaxWidth().aspectRatio(1.7f).clip(RoundedCornerShape(18.dp)).background(cardBrush).padding(18.dp),
 ) {
     CompositionLocalProvider(LocalContentColor provides Color.White) {
@@ -191,7 +188,6 @@ fun IdCardFormScreen(s: Session, username: String, back: () -> Unit) {
     if (u == null || !s.user.canSeeProfile(u)) return NotYours(back)
     NoScreenshots()
     val opId = remember { newId() }
-    val key = s.db.idKey
     var type by remember { mutableStateOf(s.db.profile(username).idType ?: IdType.AADHAAR) }
     var typed by remember { mutableStateOf("") }
     var front by remember { mutableStateOf<String?>(null) }
@@ -200,14 +196,12 @@ fun IdCardFormScreen(s: Session, username: String, back: () -> Unit) {
     val pickFront = rememberPicturePicker("Front of the card", PictureSize.ID_CARD) { front = it }
     val pickBack = rememberPicturePicker("Back of the card", PictureSize.ID_CARD) { backSide = it }
     val problem = numberProblem(type, number)
-    Page("ID card", back, u.name, bottom = if (key == null) null else ({
-        SaveButton("Lock and save", s, problem ?: if (front == null) "Add a photo of the front" else null) {
-            val sealed = IdVault.seal(key, username, IdCardContent(number, front!!, backSide))
-            s.save(SaveIdCard(opId, s.user.username, nowIso(), IdCard(username, key.id, sealed), type, number.takeLast(4)), back)
+    Page("ID card", back, u.name, bottom = {
+        SaveButton("Save ID card", s, problem ?: if (front == null) "Add a photo of the front" else null) {
+            s.save(SaveIdCard(opId, s.user.username, nowIso(), IdCard(username, IdCardContent(number, front!!, backSide)), type, number.takeLast(4)), back)
         }
-    })) { padding ->
+    }) { padding ->
         PageColumn(padding) {
-            if (key == null) return@PageColumn Empty(R.drawable.ic_lock, "Not ready yet", "An owner has to open the newest PureFlow once, while online. Then ID cards can be added.")
             Choices(IdType.entries, type, { it.label }) { type = it }
             Panel("Card number") {
                 Field(
@@ -220,7 +214,7 @@ fun IdCardFormScreen(s: Session, username: String, back: () -> Unit) {
                 Slot("Back (optional)", backSide, pickBack)
             }
             Panel {
-                Item("Only owners and PureFlow support can open this", "It is locked on this phone before it is saved. Others see only the last 4 characters.", leading = { IconTile(R.drawable.ic_lock, Tone.GOOD) })
+                Item("Only owners and PureFlow support can open this", "Nobody else can see the card in PureFlow.", leading = { IconTile(R.drawable.ic_lock, Tone.GOOD) })
             }
         }
     }
@@ -235,34 +229,17 @@ private fun Slot(title: String, picture: String?, onPick: () -> Unit) {
     }
 }
 
-/** The card itself, opened with the secret on this owner's phone. */
+/** The full card, for owners. */
 @Composable
 fun IdCardScreen(s: Session, username: String, back: () -> Unit) {
     val u = s.db.users[username]
     if (u == null || !s.can(Action.MANAGE_USERS) || !s.user.canSeeProfile(u)) return NotYours(back)
     NoScreenshots()
-    var restarting by remember { mutableStateOf(false) }
-    val card = remember(s.db, username) { s.db.idCard(username) }
+    val content = remember(s.db, username) { s.db.idCard(username) }
     val profile = s.db.profile(username)
-    val name = u.name
-    val secret = s.idSecret.takeIf { IdVault.fits(it, s.db.idKey) }
-    // Null while opening; a failed result means the card cannot be opened.
-    val opened by produceState<Result<IdCardContent>?>(null, card, secret) {
-        value = if (card == null || secret == null) null else withContext(Dispatchers.Default) {
-            IdVault.open(secret, username, card.sealed)?.let { Result.success(it) } ?: Result.failure(IllegalStateException())
-        }
-    }
-    Page(profile.idType?.label ?: "ID card", back, name) { padding ->
+    Page(profile.idType?.label ?: "ID card", back, u.name) { padding ->
         PageColumn(padding) {
-            if (card == null) return@PageColumn Hint("There is no ID card to show.")
-            if (secret == null) {
-                Empty(R.drawable.ic_lock, "This phone cannot open ID cards yet", "Ask another owner to open Users, choose your name and tap Set up their phone. Then scan the code on their screen; a code sent as a message cannot open ID cards.", "Scan setup code", s.scanCode)
-                TextButton({ restarting = true }, Modifier.align(Alignment.CenterHorizontally)) { Text("No other owner can open them") }
-                return@PageColumn
-            }
-            val content = opened?.getOrNull()
-            if (opened == null) return@PageColumn CircularProgressIndicator(Modifier.align(Alignment.CenterHorizontally))
-            if (content == null) return@PageColumn Empty(R.drawable.ic_warning, "This card cannot be opened", "Please ask $name to add it again.")
+            if (content == null) return@PageColumn Hint("There is no ID card to show.")
             Panel {
                 Item(
                     if (profile.idType == IdType.AADHAAR) content.number.chunked(4).joinToString(" ") else content.number, "Card number",
@@ -275,8 +252,4 @@ fun IdCardScreen(s: Session, username: String, back: () -> Unit) {
             Hint("Screenshots are blocked on this page.")
         }
     }
-    if (restarting) ConfirmDialog(
-        "Start again with a new lock?", "Do this only if no owner's phone can open ID cards any more. Every card saved so far stays locked for good, and everyone has to add theirs again.",
-        "Start again", { restarting = false },
-    ) { restarting = false; s.replaceIdKey() }
 }

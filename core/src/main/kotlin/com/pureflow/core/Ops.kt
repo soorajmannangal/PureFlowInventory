@@ -421,7 +421,7 @@ data class SavePhoto(override val id: String, override val by: String, override 
     }
 }
 
-/** Saves an ID card that is already locked, or removes it when [type] is null. The full number never appears here. */
+/** Saves an ID card, or removes it when [type] is null. */
 @Serializable @SerialName("save-id-card")
 data class SaveIdCard(
     override val id: String, override val by: String, override val at: String,
@@ -434,22 +434,32 @@ data class SaveIdCard(
         if (type == null) {
             return mapOf(Folders.idCards.write(IdCard(card.username)), Folders.profiles.write(profile.copy(idType = null, idLast = "", idAddedAt = null)))
         }
-        rule(card.sealed.isNotEmpty() && card.keyId == db.idKey?.id) { "The lock for ID cards has changed. Add the card again" }
-        rule(last.length <= 4) { "Only the last four characters may be saved openly" }
+        rule(card.content != null) { "Add the ID card again" }
+        rule(last.length <= 4) { "The profile shows only the last four characters" }
         return mapOf(Folders.idCards.write(card), Folders.profiles.write(profile.copy(idType = type, idLast = last, idAddedAt = at)))
     }
 }
 
-/** Publishes the key that locks ID cards. [replaces] is the id of the key it takes over from, if any. */
-@Serializable @SerialName("set-id-key")
-data class SetIdKey(override val id: String, override val by: String, override val at: String, val key: IdKey, val replaces: String? = null) : Op() {
-    override val summary get() = "Set the lock for ID cards"
-    override fun run(db: Db, user: User): Map<String, String> {
-        if (db.idKey == key) return emptyMap()
+/** Removes cards that were encrypted by versions up to 2.7.0, so that people can add them again. */
+@Serializable @SerialName("remove-locked-cards")
+data class RemoveLockedCards(override val id: String, override val by: String, override val at: String) : Op() {
+    override val summary get() = "Remove encrypted ID cards"
+    override fun run(db: Db, user: User): Map<String, String?> {
         user.need(Action.MANAGE_USERS)
-        rule(db.idKey?.id == replaces) { "Another owner has already set this up" }
-        return mapOf(Folders.ID_KEY to PrettyJson.encodeToString(IdKey.serializer(), key) + "\n")
+        return buildMap {
+            for (username in db.lockedCards) {
+                put(Folders.idCards.path(username), null)
+                db.profiles[username]?.let { this += Folders.profiles.write(it.copy(idType = null, idLast = "", idAddedAt = null)) }
+            }
+        }
     }
+}
+
+/** Set up the encryption of ID cards. Kept because a phone may still have one waiting from an older version. */
+@Serializable @SerialName("set-id-key")
+data class SetIdKey(override val id: String, override val by: String, override val at: String) : Op() {
+    override val summary get() = "Set the lock for ID cards"
+    override fun run(db: Db, user: User): Map<String, String> = emptyMap()
 }
 
 /**

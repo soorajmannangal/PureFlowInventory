@@ -40,7 +40,6 @@ class ScreensTest {
         Usage(4_800, 5_000, 2_048), Release(6, "2.4.0", "x.apk", ""),
     )
     private var desk by mutableStateOf(StorageDesk())
-    private var idSecret by mutableStateOf<String?>(null)
 
     /** Stands in for the camera and gallery: every request is answered with [picture] at once. */
     private val picture = File.createTempFile("picture", ".jpg")
@@ -98,7 +97,7 @@ class ScreensTest {
             MainScreen(
                 Session(SyncState(db, true, pending, emptyList(), offline = offline), db.users.getValue(username()), false,
                     { op, done -> try { apply(op); lastError = null; done() } catch (e: RuleException) { lastError = e.message } },
-                    {}, {}, {}, { _, _, _ -> }, "2.0.0", update, { updateTaps++ }, {}, { shareTaps++ }, { u, key, _ -> "PF1.${u.username}.$key" }, idSecret, {}, {}, health, {}, { op -> apply(op) }, {}, storage = desk),
+                    {}, {}, {}, { _, _, _ -> }, "2.0.0", update, { updateTaps++ }, {}, { shareTaps++ }, { u, key -> "PF1.${u.username}.$key" }, health, {}, { op -> apply(op) }, {}, storage = desk),
                 remember { SnackbarHostState() }, start,
             )
         } }
@@ -267,8 +266,6 @@ class ScreensTest {
     }
 
     @Test fun `staff fill in their profile and only an owner opens the ID card`() {
-        val (key, secret) = IdVault.create()
-        apply(SetIdKey("k", "sooraj", at, key))
         var viewer by mutableStateOf("kiran")
         show({ viewer })
         rule.onNodeWithText("Still needed: photo, phone number, ID card").assertExists(); shot("home-profile-prompt")
@@ -285,22 +282,15 @@ class ScreensTest {
         type("Aadhaar number", "2345"); type("Aadhaar number", "6789"); assertTrue(rule.onAllNodesWithText("Enter all 12 digits, or only the last 4").fetchSemanticsNodes().isNotEmpty())
         type("Aadhaar number", "0124"); choosePicture("Front")
         rule.waitUntil(10_000) { rule.onAllNodesWithText("Change front photo").fetchSemanticsNodes().isNotEmpty() }
-        shot("id-form"); tap("Lock and save"); assertNull(lastError)
+        shot("id-form"); tap("Save ID card"); assertNull(lastError)
         assertTrue(db.profile("kiran").complete); shot("profile")
         rule.onNodeWithText("Remove").performScrollTo(); shot("profile-lower")
         rule.onNodeWithText("Open ID card").assertDoesNotExist()
-        assertTrue(db.files.values.none { "234567890124" in it })
+        assertEquals("234567890124", db.idCard("kiran")!!.number)
 
         viewer = "sooraj"; rule.waitForIdle()
-        tap("Open ID card"); rule.onNodeWithText("This phone cannot open ID cards yet").assertExists(); shot("id-no-key")
-        idSecret = secret
-        rule.waitUntil(10_000) { rule.onAllNodesWithText("2345 6789 0124").fetchSemanticsNodes().isNotEmpty() }
+        tap("Open ID card"); rule.waitUntil(10_000) { rule.onAllNodesWithText("2345 6789 0124").fetchSemanticsNodes().isNotEmpty() }
         rule.onNodeWithContentDescription("Front of the card").assertExists(); shot("id-open")
-    }
-
-    @Test fun `ID cards wait until an owner has made the lock`() {
-        show("kiran", "more"); tap("Your profile, photo and ID card"); tap("Add an Aadhaar card")
-        rule.onNodeWithText("Not ready yet").assertExists()
     }
 
     @Test fun `technicians and services due`() {

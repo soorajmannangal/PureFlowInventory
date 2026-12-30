@@ -14,8 +14,8 @@ class MoveTest {
 
     /** A phone with everything the app would keep for it. */
     private inner class Phone(val name: String) {
-        private val keys = IdVault.create()
-        val publicKey = keys.first.publicKey
+        private val keys = Vault.create()
+        val publicKey = keys.first
         val file = File(dir, "$name.json")
         var address = Address("o/data", "main", "token")
         var followed: String? = null

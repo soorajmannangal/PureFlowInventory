@@ -8,18 +8,12 @@ class ProfileTest {
     private fun refused(op: Op) = assertFailsWith<RuleException> { op.apply(db) }.message!!
     private val content = IdCardContent("234567890124", "front".repeat(9000), "back")
 
-    @Test fun `only the owner's secret opens a card, and only for the right person`() {
-        val (key, secret) = IdVault.create()
-        val sealed = IdVault.seal(key, "kiran", content)
-        assertEquals(content, IdVault.open(secret, "kiran", sealed))
-        assertNull(IdVault.open(secret, "office", sealed)); assertNull(IdVault.open(IdVault.create().second, "kiran", sealed))
-        assertNull(IdVault.open(secret, "kiran", sealed.dropLast(8) + "AAAAAAA=")); assertNull(IdVault.open(secret, "kiran", "junk"))
-        assertTrue(IdVault.fits(secret, key)); assertFalse(IdVault.fits(secret, IdVault.create().first)); assertFalse(IdVault.fits(null, key))
-    }
-
-    @Test fun `many keys survive the round trip`() = repeat(200) {
-        val (key, secret) = IdVault.create()
-        assertEquals("1", IdVault.open(secret, "u", IdVault.seal(key, "u", IdCardContent("1", "")))?.number)
+    @Test fun `only the right phone, purpose and context open a locked text`() = repeat(100) {
+        val (key, secret) = Vault.create()
+        val sealed = Vault.sealText("p", key, "kiran", "text")
+        assertEquals("text", Vault.openText("p", secret, "kiran", sealed)); assertEquals("text", Vault.openText("p", "1a2b3c4d:$secret", "kiran", sealed), "secrets of older versions")
+        assertNull(Vault.openText("q", secret, "kiran", sealed)); assertNull(Vault.openText("p", secret, "office", sealed))
+        assertNull(Vault.openText("p", Vault.create().second, "kiran", sealed)); assertNull(Vault.openText("p", secret, "kiran", "junk"))
     }
 
     @Test fun `people change their own profile and an owner anyone's`() {
@@ -33,22 +27,26 @@ class ProfileTest {
         assertContains(refused(SavePhoto(id(), "kiran", AT, "kiran", "x".repeat(200_000))), "too large")
     }
 
-    @Test fun `ID card needs the current lock and can be removed`() {
-        val (key, _) = IdVault.create()
-        fun card(k: IdKey) = SaveIdCard(id(), "kiran", AT, IdCard("kiran", k.id, IdVault.seal(k, "kiran", content)), IdType.AADHAAR, "0124")
-        assertContains(refused(card(key)), "lock"); assertContains(refused(SetIdKey(id(), "office", AT, key)), "role")
-        val set = SetIdKey(id(), "owner", AT, key); run(set); assertEquals(emptyMap(), set.apply(db))
-        assertContains(refused(SetIdKey(id(), "owner", AT, IdVault.create().first)), "already")
-        val save = card(key); run(save); assertEquals(emptyMap(), save.apply(db))
-        assertEquals("0124", db.profile("kiran").idLast); assertNotNull(db.idCard("kiran"))
-        assertTrue(db.files.values.none { "234567890124" in it }, "the full number must never be stored openly")
-        assertContains(refused(save.copy(by = "office")), "role")
-        run(SetIdKey(id(), "owner", AT, IdVault.create().first, key.id)); assertContains(refused(card(key)), "lock")
+    @Test fun `ID card is saved, limited to its owner and can be removed`() {
+        val save = SaveIdCard(id(), "kiran", AT, IdCard("kiran", content), IdType.AADHAAR, "0124"); run(save); assertEquals(emptyMap(), save.apply(db))
+        assertEquals("0124", db.profile("kiran").idLast); assertEquals(content, db.idCard("kiran")); assertEquals(emptyList(), db.lockedCards)
+        assertContains(refused(save.copy(by = "office")), "role"); assertContains(refused(save.copy(card = IdCard("kiran", sealed = "a.b.c"))), "again")
         run(SaveIdCard(id(), "kiran", AT, IdCard("kiran"), null, "")); assertNull(db.idCard("kiran")); assertNull(db.profile("kiran").idType)
     }
 
-    @Test fun `an owner's setup code carries the secret`() {
-        val code = SetupCode("a/b", username = "owner", token = "t", idSecret = "1:x")
-        assertEquals(code, SetupCode.parse(code.encode()))
+    @Test fun `encrypted cards of older versions are removed and others stay`() {
+        run(SaveIdCard(id(), "office", AT, IdCard("office", content), IdType.PAN, "0124")); run(SavePhoto(id(), "kiran", AT, "kiran", "abc"))
+        db = db.with(mapOf(
+            Folders.idCards.path("kiran") to """{ "username": "kiran", "keyId": "df80561e", "sealed": "a.b.c" }""",
+            Folders.profiles.write(db.profile("kiran").copy(idType = IdType.AADHAAR, idLast = "0124", idAddedAt = AT)),
+        ))
+        assertEquals(listOf("kiran"), db.lockedCards); assertNull(db.idCard("kiran")); assertContains(refused(RemoveLockedCards(id(), "kiran", AT)), "role")
+        val op = RemoveLockedCards(id(), "owner", AT); run(op); assertEquals(emptyMap(), op.apply(db))
+        assertFalse(Folders.idCards.path("kiran") in db.files); assertNull(db.profile("kiran").idType); assertEquals("abc", db.profile("kiran").photo); assertEquals(content, db.idCard("office"))
+    }
+
+    @Test fun `setup codes of older versions still work`() {
+        val old = """{"r":"a/b","b":"main","u":"owner","t":"t","v":"1:x"}"""
+        assertEquals(SetupCode("a/b", username = "owner", token = "t"), SetupCode.parse("PF1." + java.util.Base64.getUrlEncoder().encodeToString(old.toByteArray())))
     }
 }

@@ -66,7 +66,7 @@ fun SetupCodeScreen(s: Session, username: String, back: () -> Unit) {
                 Item(u.name, "Username ${u.username}", leading = { Avatar(u.name, 52.dp, s.db.profile(username).photo) }, chips = { RoleChip(u) })
             }
             Choices(Way.entries, way, { it.label }) { way = it }
-            val code = remember(way, ownKey, key, u) { if (ownKey && key.isBlank()) null else s.setupCode(u, key.trim().takeIf { ownKey }, way == Way.SEND) }
+            val code = remember(ownKey, key, u) { if (ownKey && key.isBlank()) null else s.setupCode(u, key.trim().takeIf { ownKey }) }
             if (way == Way.SEND) Panel("Send the setup message") {
                 Step(1, "Tap the button and choose WhatsApp or SMS", "The message has the app link and their code.")
                 Step(2, "They install PureFlow and copy the message", "")
@@ -74,7 +74,6 @@ fun SetupCodeScreen(s: Session, username: String, back: () -> Unit) {
                 Button({ code?.let { context.sendSetup(u, it) } }, Modifier.fillMaxWidth().heightIn(min = 52.dp), enabled = code != null) {
                     Ic(R.drawable.ic_send, 18.dp); Spacer(Modifier.width(8.dp)); Text("Send to ${u.name}")
                 }
-                if (u.role == Role.OWNER) Hint("To open ID cards, an owner has to scan the code on your screen instead.")
             } else Panel("Scan with ${u.name}'s phone") {
                 if (code != null) Image(remember(code) { qr(code) }, "Setup code for ${u.name}", Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(16.dp)), filterQuality = FilterQuality.None)
                 Step(1, "Install PureFlow on their phone", "", "Share app", s.shareApp)

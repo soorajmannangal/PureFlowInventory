@@ -5,8 +5,8 @@ import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
 import com.pureflow.core.Address
-import com.pureflow.core.IdVault
 import com.pureflow.core.SetupCode
+import com.pureflow.core.Vault
 import java.security.GeneralSecurityException
 import java.security.KeyStore
 import javax.crypto.Cipher
@@ -45,14 +45,14 @@ class SetupStore(context: Context) {
     @Synchronized
     fun phoneKey(): Pair<String, String> {
         unlock("phoneKey")?.split(" ")?.let { (public, secret) -> return public to secret }
-        val (key, secret) = IdVault.create()
-        prefs.edit().putString("phoneKey", lock(key.publicKey + " " + secret)).commit()
-        return key.publicKey to secret
+        val (key, secret) = Vault.create()
+        prefs.edit().putString("phoneKey", lock(key + " " + secret)).commit()
+        return key to secret
     }
 
     /** Null when the phone is not set up, or its key store was wiped and it has to be set up again. */
     fun load(): SetupCode? {
-        return unlock("setup")?.let { Json.decodeFromString(SetupCode.serializer(), it) }
+        return unlock("setup")?.let { json.decodeFromString(SetupCode.serializer(), it) }
     }
 
     private fun lock(text: String): String {
@@ -84,6 +84,8 @@ class SetupStore(context: Context) {
     }
 
     private companion object {
+        /** Setups saved by older versions have more in them. */
+        val json = Json { ignoreUnknownKeys = true }
         const val PROVIDER = "AndroidKeyStore"
         const val ALIAS = "setup"
         const val TRANSFORMATION = "AES/GCM/NoPadding"

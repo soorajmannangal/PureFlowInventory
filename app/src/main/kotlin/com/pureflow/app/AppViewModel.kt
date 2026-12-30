@@ -9,11 +9,13 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.pureflow.app.ui.OldPlace
 import com.pureflow.core.AccessException
+import com.pureflow.core.Action
+import com.pureflow.core.RemoveLockedCards
+import com.pureflow.core.can
 import com.pureflow.core.ChangePassword
 import com.pureflow.core.CheckIn
 import com.pureflow.core.Device
 import com.pureflow.core.GitHubRemote
-import com.pureflow.core.IdVault
 import com.pureflow.core.Move
 import com.pureflow.core.Op
 import com.pureflow.core.Passwords
@@ -22,7 +24,6 @@ import com.pureflow.core.Role
 import com.pureflow.core.RuleException
 import com.pureflow.core.Save
 import com.pureflow.core.SaveResult
-import com.pureflow.core.SetIdKey
 import com.pureflow.core.SetupCode
 import com.pureflow.core.SyncEngine
 import com.pureflow.core.SyncState
@@ -57,8 +58,6 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     var ready by mutableStateOf(false); private set
     var username by mutableStateOf<String?>(null); private set
     var repo by mutableStateOf(""); private set
-    /** Opens ID cards; only owners' phones have it. */
-    var idSecret by mutableStateOf<String?>(null); private set
     var sync by mutableStateOf<SyncState?>(null); private set
     var signedIn by mutableStateOf(false); private set
     var busy by mutableStateOf(false); private set
@@ -76,7 +75,6 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             signedIn = app.setupStore.signedIn
             username = code?.username
             repo = code?.repo ?: ""
-            idSecret = code?.idSecret
             if (found != null) watch(found)
             ready = true
         }
@@ -149,7 +147,6 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             signedIn = false
             username = code.username
             repo = code.repo
-            idSecret = app.setupStore.load()?.idSecret
             watch(e)
         }
     }
@@ -159,13 +156,10 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         if (ok) remember(true) else say("Wrong password")
     }
 
-    /**
-     * A code that sets up another person's phone, with [key] or else the GitHub key this phone already uses.
-     * A code that is [sent] as a message never carries the key to ID cards.
-     */
-    fun setupCode(user: User, key: String?, sent: Boolean): String? {
+    /** A code that sets up another person's phone, with [key] or else the GitHub key this phone already uses. */
+    fun setupCode(user: User, key: String?): String? {
         val mine = app.setupStore.load() ?: return null
-        return mine.copy(username = user.username, token = key ?: mine.token, idSecret = mine.idSecret.takeIf { user.role == Role.OWNER && !sent }).encode()
+        return mine.copy(username = user.username, token = key ?: mine.token).encode()
     }
 
     /** What the move of the data is doing right now, or null. */
@@ -262,25 +256,11 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    /** Makes the lock for ID cards the first time an owner is online, so staff can add theirs. */
-    fun ensureIdKey(user: User) {
+    /** An owner's phone clears cards that an older version encrypted, because nothing can show them now. */
+    fun removeLockedCards(user: User) {
         val s = sync ?: return
-        if (user.role == Role.OWNER && s.loaded && s.db.idKey == null && !s.offline && !s.syncing && s.accessProblem == null) work { makeIdKey(user) }
-    }
-
-    /** Starts again with a new lock when no owner's phone can open the old cards any more. */
-    fun replaceIdKey(user: User) = work { makeIdKey(user) }
-
-    private suspend fun makeIdKey(user: User) {
-        val before = app.setupStore.load() ?: return
-        val (key, secret) = withContext(Dispatchers.Default) { IdVault.create() }
-        // Kept first: a lock whose key was lost in a crash would be worse than no lock.
-        app.setupStore.save(before.copy(idSecret = secret), staySignedIn = true)
-        try {
-            engine?.submit(SetIdKey(newId(), user.username, nowIso(), key, sync?.db?.idKey?.id))
-            idSecret = secret
-        } catch (refused: RuleException) {
-            app.setupStore.load()?.let { app.setupStore.save(it.copy(idSecret = before.idSecret), staySignedIn = true) }
+        if (user.can(Action.MANAGE_USERS) && s.loaded && !s.offline && !s.syncing && s.pending.isEmpty() && s.accessProblem == null && s.db.lockedCards.isNotEmpty()) {
+            saveQuietly(RemoveLockedCards(newId(), user.username, nowIso()))
         }
     }
 

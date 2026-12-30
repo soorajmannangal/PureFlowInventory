@@ -1,8 +1,6 @@
 package com.pureflow.core
 
 import java.util.Base64
-import kotlinx.serialization.EncodeDefault
-import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
@@ -14,9 +12,6 @@ data class SetupCode(
     @SerialName("b") val branch: String = "main",
     @SerialName("u") val username: String,
     @SerialName("t") val token: String,
-    /** Opens locked ID cards, see [IdVault]. Only ever put into an owner's code. */
-    @OptIn(ExperimentalSerializationApi::class) @EncodeDefault(EncodeDefault.Mode.NEVER)
-    @SerialName("v") val idSecret: String? = null,
 ) {
     fun encode(): String =
         PREFIX + Base64.getUrlEncoder().withoutPadding().encodeToString(json.encodeToString(serializer(), this).encodeToByteArray())

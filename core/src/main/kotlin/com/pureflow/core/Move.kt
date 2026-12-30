@@ -25,7 +25,7 @@ data class Move(val id: String, val by: String, val at: String, val repo: String
 
     /** Null when this phone was left out, or its secret is a different one now. */
     fun addressFor(device: String, secret: String): Address? = to[device]?.let { sealed ->
-        IdVault.openText(PURPOSE, secret, context(id, device), sealed)?.let { PrettyJson.decodeFromString(Address.serializer(), it) }
+        Vault.openText(PURPOSE, secret, context(id, device), sealed)?.let { PrettyJson.decodeFromString(Address.serializer(), it) }
     }?.takeIf { isTo(it.repo) }
 
     companion object {
@@ -37,7 +37,7 @@ data class Move(val id: String, val by: String, val at: String, val repo: String
         /** [phones] gives the public key of every phone that should follow, by device id. */
         fun create(id: String, by: String, at: String, address: Address, phones: Map<String, String>): Move {
             val text = PrettyJson.encodeToString(Address.serializer(), address)
-            return Move(id, by, at, address.repo, phones.mapValues { (device, key) -> IdVault.sealText(PURPOSE, key, context(id, device), text) })
+            return Move(id, by, at, address.repo, phones.mapValues { (device, key) -> Vault.sealText(PURPOSE, key, context(id, device), text) })
         }
 
         private fun context(id: String, device: String) = "$id/$device"

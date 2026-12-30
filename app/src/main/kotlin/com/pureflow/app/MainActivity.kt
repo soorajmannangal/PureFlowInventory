@@ -63,8 +63,8 @@ class MainActivity : ComponentActivity() {
         val username = vm.username
         if (sync == null || username == null) return SetupScreen(snackbar, vm.busy, ::scan, vm::setUp, vm::setUpWithKey)
         val user = sync.db.users[username]
-        LaunchedEffect(user, vm.signedIn, sync.db.idKey == null, sync.syncing) { 
-            if (user != null && user.active && vm.signedIn) { vm.ensureIdKey(user); vm.reportPhone(user) }
+        LaunchedEffect(user, vm.signedIn, sync.db.lockedCards, sync.syncing) {
+            if (user != null && user.active && vm.signedIn) { vm.removeLockedCards(user); vm.reportPhone(user) }
         }
         when {
             !sync.loaded -> LoadingScreen(snackbar, sync, vm::refresh, ::scan, vm::setUp)
@@ -74,7 +74,7 @@ class MainActivity : ComponentActivity() {
             else -> MainScreen(
                 Session(sync, user, vm.busy, vm::save, vm::dismiss, vm::refresh, vm::signOut,
                     { now, next, done -> vm.changePassword(user, now, next, done) },
-                    vm.version, vm.update, ::installUpdate, { vm.checkForUpdate(asked = true) }, ::shareApp, vm::setupCode, vm.idSecret, { vm.replaceIdKey(user) }, ::scan, vm.health, vm::loadHealth, vm::saveQuietly, ::allowNotifications,
+                    vm.version, vm.update, ::installUpdate, { vm.checkForUpdate(asked = true) }, ::shareApp, vm::setupCode, vm.health, vm::loadHealth, vm::saveQuietly, ::allowNotifications,
                     storage = StorageDesk(vm.repo, vm.moving, vm.moveProblem, vm.oldPlace, vm::checkOldPlace, vm::moveData, ::exportBackup)),
                 snackbar, openChat = openChat, onChatOpened = { openChat = null },
             )

@@ -19,39 +19,13 @@ import javax.crypto.Cipher
 import javax.crypto.KeyAgreement
 import javax.crypto.spec.GCMParameterSpec
 import javax.crypto.spec.SecretKeySpec
-import kotlinx.serialization.Serializable
 
-/** The half of the ID key that is in the data repository. It can lock an ID card but not open one. */
-@Serializable data class IdKey(val id: String, val publicKey: String)
-
-/** What is locked inside an [IdCard]. The pictures are base64 JPEGs. */
-@Serializable data class IdCardContent(val number: String, val front: String, val back: String? = null)
-
-/**
- * Every phone's GitHub key can read the whole data repository, and git keeps old versions for ever.
- * ID cards are therefore encrypted before they are saved, and the private half of the key exists only
- * on owners' phones, passed on inside an owner's setup code.
- */
-object IdVault {
-    /** Returns the public half for the repository and the private half, as "id:secret", for owners' phones. */
-    fun create(): Pair<IdKey, String> {
+/** Locks a text so that only one phone can open it. A [Move] sends the new GitHub key to each phone this way. */
+object Vault {
+    /** A new public key, and its private half for [openText]. */
+    fun create(): Pair<String, String> {
         val pair = newPair()
-        val public = pair.public.encoded
-        val id = MessageDigest.getInstance("SHA-256").digest(public).take(4).joinToString("") { "%02x".format(it) }
-        return IdKey(id, encode(public)) to "$id:" + encode((pair.private as ECPrivateKey).s.toByteArray())
-    }
-
-    fun fits(secret: String?, key: IdKey?): Boolean = secret != null && key != null && secret.substringBefore(':') == key.id
-
-    /** [username] is bound in, so one person's card cannot be passed off as another's. */
-    fun seal(key: IdKey, username: String, content: IdCardContent): String =
-        sealText(ID_CARD, key.publicKey, username, PrettyJson.encodeToString(IdCardContent.serializer(), content))
-
-    /** Null when [secret] is not the key the card was locked with, or the card was tampered with. */
-    fun open(secret: String, username: String, sealed: String): IdCardContent? = try {
-        openText(ID_CARD, secret, username, sealed)?.let { PrettyJson.decodeFromString(IdCardContent.serializer(), it) }
-    } catch (e: IllegalArgumentException) {
-        null
+        return encode(pair.public.encoded) to encode((pair.private as ECPrivateKey).s.toByteArray())
     }
 
     /** Locks [text] for the holder of [publicKey]'s private half. It opens only with the same [purpose] and [context]. */
@@ -65,6 +39,7 @@ object IdVault {
 
     fun openText(purpose: String, secret: String, context: String, sealed: String): String? = try {
         val (once, iv, data) = sealed.split('.').map(::decode)
+        // Versions up to 2.7.0 put an id and a colon in front of the secret, and phones still have those.
         val private = KeyFactory.getInstance("EC").generatePrivate(ECPrivateKeySpec(BigInteger(decode(secret.substringAfter(':'))), curve()))
         val sender = KeyFactory.getInstance("EC").generatePublic(X509EncodedKeySpec(once))
         cipher(Cipher.DECRYPT_MODE, private, sender, once, iv, purpose, context).doFinal(data).decodeToString()
@@ -89,6 +64,5 @@ object IdVault {
     private fun curve() = AlgorithmParameters.getInstance("EC").run { init(ECGenParameterSpec(CURVE)); getParameterSpec(ECParameterSpec::class.java) }
     private fun encode(bytes: ByteArray) = Base64.getEncoder().encodeToString(bytes)
     private fun decode(text: String) = Base64.getDecoder().decode(text)
-    private const val ID_CARD = "pureflow-id-card"
     private const val CURVE = "secp256r1"
 }
