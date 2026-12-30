@@ -105,9 +105,10 @@ private fun ChangeStorage(s: Session, ask: (Change) -> Unit, close: () -> Unit) 
     Panel("1. Prepare on GitHub") {
         Hint("Sign in to the GitHub account that will hold the data. Create an empty private repository there, then make a key for only that repository. To replace only the key, make a new key for the current repository.")
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedButton({ context.openLink("https://github.com/new?name=pureflow-data&visibility=private") }, Modifier.weight(1f)) { Text("New repository") }
-            OutlinedButton({ context.openLink(NEW_KEY_PAGE) }, Modifier.weight(1f)) { Text("New key") }
+            OutlinedButton({ context.openInBrowser("https://github.com/new?name=pureflow-data&visibility=private") }, Modifier.weight(1f)) { Text("New repository") }
+            OutlinedButton({ context.openInBrowser(NEW_KEY_PAGE) }, Modifier.weight(1f)) { Text("New key") }
         }
+        TextButton({ context.copyLink(NEW_KEY_PAGE) }, Modifier.fillMaxWidth()) { Text("Copy the key link instead") }
         Field("Repository (account/name)", repo, { repo = it }, KeyboardType.Uri, error = "Enter it as account/name".takeIf { repo.isNotBlank() && name == null })
         PasswordField("GitHub key", key) { key = it }
     }

@@ -1,6 +1,8 @@
 package com.pureflow.app.ui
 
 import android.content.ActivityNotFoundException
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -131,6 +133,19 @@ private fun Context.open(intent: Intent) = try {
 
 fun Context.dial(phone: String) = open(Intent(Intent.ACTION_DIAL, Uri.fromParts("tel", phone, null)))
 fun Context.openLink(url: String) = open(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+
+/** For GitHub's settings pages, which the GitHub app would otherwise catch although it cannot show them. */
+fun Context.openInBrowser(url: String) {
+    val view = Intent(Intent.ACTION_VIEW, Uri.parse(url))
+    // An address without a host is claimed by browsers only.
+    view.selector = Intent(Intent.ACTION_VIEW, Uri.fromParts("https", "", null)).addCategory(Intent.CATEGORY_BROWSABLE)
+    try { startActivity(view) } catch (e: ActivityNotFoundException) { openLink(url) }
+}
+
+fun Context.copyLink(url: String) {
+    getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("Link", url))
+    Toast.makeText(this, "Link copied. Paste it in your browser", Toast.LENGTH_SHORT).show()
+}
 
 @Composable
 fun CallButton(phone: String) {

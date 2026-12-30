@@ -92,7 +92,7 @@ fun SetupCodeScreen(s: Session, username: String, back: () -> Unit) {
                     Switch(ownKey, { ownKey = it })
                 }
                 if (ownKey) {
-                    FilledTonalButton({ context.openLink(NEW_KEY_PAGE) }, Modifier.fillMaxWidth()) { Text("Make a key on GitHub") }
+                    FilledTonalButton({ context.openInBrowser(NEW_KEY_PAGE) }, Modifier.fillMaxWidth()) { Text("Make a key on GitHub") }
                     PasswordField("GitHub key", key) { key = it }
                 }
             }

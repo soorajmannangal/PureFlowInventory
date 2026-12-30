@@ -335,6 +335,8 @@ class ScreensTest {
         apply(CheckIn("d1", "kiran", at, Device("p1", "kiran", "2.7.0", 10, "Pixel 8", "16", at, publicKey = "k")))
         apply(CheckIn("d2", "sooraj", at, Device("p2", "sooraj", "2.6.0", 9, "Vivo V2348", "16", at)))
         show("dev", "more"); tap("Data storage"); shot("storage"); tap("Move the data or replace the key")
+        val app = org.robolectric.Shadows.shadowOf(androidx.test.core.app.ApplicationProvider.getApplicationContext<android.app.Application>())
+        tap("New key"); assertEquals("https:", app.nextStartedActivity.run { assertTrue("personal-access-tokens" in dataString!!); selector!!.dataString })
         type("Repository (account/name)", "https://github.com/shop/data"); type("GitHub key", "github_pat_x")
         rule.onNodeWithText("Update PureFlow on Sooraj's Vivo V2348", substring = true).performScrollTo().assertExists(); shot("storage-phones")
         rule.onNodeWithText("Move the data").assertIsNotEnabled()
