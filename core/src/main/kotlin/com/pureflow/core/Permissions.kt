@@ -14,6 +14,18 @@ fun User.can(action: Action): Boolean = active && when (role) {
     Role.TECHNICIAN -> false
 }
 
+/** A real owner of the shop, not the engineering admin. */
+val User.isShopOwner: Boolean get() = active && role == Role.OWNER && !admin
+
+/**
+ * Only the engineering admin and the one owner they chose may delete or deactivate users. Other owners must
+ * not learn that such an owner exists, so nothing they see may tell the two kinds of owner apart.
+ */
+fun User.canRemoveUsers(db: Db): Boolean = can(Action.MANAGE_USERS) && (admin || db.adminOwner == username)
+
+/** Other owners cannot change any owner's login, or they could take over the right to remove users. */
+fun User.canChangeLogin(of: User, db: Db): Boolean = can(Action.MANAGE_USERS) && canSee(of) && (canRemoveUsers(db) || username == of.username || of.role != Role.OWNER)
+
 /** People look after their own profile; an owner can help anyone. */
 fun User.canSeeProfile(of: User): Boolean = active && (username == of.username || (can(Action.MANAGE_USERS) && canSee(of)))
 

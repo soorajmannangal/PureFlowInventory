@@ -17,6 +17,8 @@ import com.pureflow.core.*
 import java.io.File
 import java.time.Instant
 import java.time.LocalDate
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
 import kotlin.test.*
 import org.junit.Rule
 import org.junit.Test
@@ -89,15 +91,18 @@ class ScreensTest {
 
     private fun apply(op: Op) { db = db.with(op.apply(db)) }
 
+    private fun session(username: String, pending: List<Op> = emptyList(), offline: Boolean = false, update: UpdateState? = null) =
+        Session(SyncState(db, true, pending, emptyList(), offline = offline), db.users.getValue(username), false,
+                    { op, done -> try { apply(op); lastError = null; done() } catch (e: RuleException) { lastError = e.message } },
+                    {}, {}, {}, { _, _, _ -> }, "2.0.0", update, { updateTaps++ }, {}, { shareTaps++ }, { u, key -> "PF1.${u.username}.$key" }, health, {}, { op -> apply(op) }, {}, storage = desk)
+
     private fun show(username: String, start: String = "home", pending: List<Op> = emptyList(), offline: Boolean = false, update: UpdateState? = null) =
         show({ username }, start, pending, offline, update)
 
     private fun show(username: () -> String, start: String = "home", pending: List<Op> = emptyList(), offline: Boolean = false, update: UpdateState? = null) = rule.setContent {
         PureFlowTheme { CompositionLocalProvider(LocalInlineDialogs provides true, LocalActivityResultRegistryOwner provides pictures) {
             MainScreen(
-                Session(SyncState(db, true, pending, emptyList(), offline = offline), db.users.getValue(username()), false,
-                    { op, done -> try { apply(op); lastError = null; done() } catch (e: RuleException) { lastError = e.message } },
-                    {}, {}, {}, { _, _, _ -> }, "2.0.0", update, { updateTaps++ }, {}, { shareTaps++ }, { u, key -> "PF1.${u.username}.$key" }, health, {}, { op -> apply(op) }, {}, storage = desk),
+                session(username(), pending, offline, update),
                 remember { SnackbarHostState() }, start,
             )
         } }
@@ -222,6 +227,7 @@ class ScreensTest {
     }
 
     @Test fun `owner edits, resets and deactivates a user`() {
+        apply(SetAdminOwner("a", "dev", at, "sooraj"))
         show("sooraj", "users"); tap("Kiran"); shot("user")
         tap("Reset password"); tap("Reset"); assertNull(db.users.getValue("kiran").password)
         rule.onNodeWithContentDescription("Edit user").performClick(); rule.waitForIdle()
@@ -230,7 +236,30 @@ class ScreensTest {
         tap("Activate again"); assertTrue(db.users.getValue("kiran").active)
     }
 
+    @Test fun `the engineering admin chooses the admin owner`() {
+        apply(SaveUser("u2", "dev", at, User("latha", "Latha", Role.OWNER), true))
+        show("dev", "user/latha"); tap("Make admin owner"); rule.onNodeWithText("Latha can delete and deactivate staff and other owners. Other owners cannot.").assertExists(); shot("admin-owner-confirm")
+        rule.onAllNodesWithText("Make admin owner").onLast().performClick(); rule.waitForIdle(); assertNull(lastError); assertEquals("latha", db.adminOwner)
+        rule.onNodeWithText("Remove as admin owner").performScrollTo(); shot("admin-owner")
+    }
+
+    @Test fun `other owners see no delete or deactivate and cannot tell who the admin owner is`() {
+        val ready = PasswordHash("", 1, "")
+        for ((login, name) in listOf("latha" to "Latha", "biju" to "Biju")) { apply(SaveUser(login, "dev", at, User(login, name, Role.OWNER), true)); apply(ChangePassword("p$login", login, at, null, ready)) }
+        apply(SetAdminOwner("a", "dev", at, "latha"))
+        var viewer by mutableStateOf("sooraj"); var page by mutableStateOf("user/latha")
+        rule.setContent { PureFlowTheme { CompositionLocalProvider(LocalInlineDialogs provides true) { key(viewer, page) { UserScreen(session(viewer), page.substringAfter('/'), {}, {}) } } } }
+        fun words(): List<String> { rule.waitForIdle(); return rule.onAllNodes(SemanticsMatcher("any") { true }, useUnmergedTree = true).fetchSemanticsNodes().flatMap { n ->
+            n.config.getOrNull(SemanticsProperties.Text).orEmpty().map { it.text } + n.config.getOrNull(SemanticsProperties.ContentDescription).orEmpty() } }
+        val admin = words(); shot("owner-sees-owner"); page = "user/biju"; val other = words()
+        assertEquals(admin.map { it.replace("Latha", "X").replace("latha", "x").replace("LA", "X") }, other.map { it.replace("Biju", "X").replace("biju", "x").replace("BI", "X") }, "both owners must look the same")
+        page = "user/kiran"; val staff = words(); shot("owner-sees-staff"); assertTrue("Reset password" in staff && "Edit user" in staff)
+        for (seen in listOf(admin, other, staff)) assertTrue(seen.none { t -> listOf("delete", "deactivate", "admin").any { it in t.lowercase() } }, "$seen")
+        viewer = "latha"; val theirs = words(); assertTrue("Delete user" in theirs && "Deactivate user" in theirs); assertTrue(theirs.none { "admin" in it.lowercase() })
+    }
+
     @Test fun `owner deletes a technician`() {
+        apply(SetAdminOwner("a", "dev", at, "sooraj"))
         show("sooraj", "users"); tap("Kiran"); rule.onNodeWithText("Delete user").performScrollTo(); shot("user-delete"); tap("Delete user")
         rule.onNodeWithText("1 open job goes back to Not assigned.", substring = true).assertExists(); shot("user-delete-confirm"); tap("Delete"); assertNull(lastError)
         assertFalse("kiran" in db.users); rule.onNodeWithText("Your staff").assertExists(); rule.onNodeWithText("Kiran").assertDoesNotExist()

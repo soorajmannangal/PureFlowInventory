@@ -12,7 +12,7 @@ object Backups {
 
     /** Places that belong to today's phones and logins, not to the business records. */
     private val PEOPLE = listOf(Folders.users, Folders.profiles, Folders.idCards).map { it.dir + "/" }
-    private val KEPT = listOf(Folders.devices.dir + "/", Folders.formerUsers.dir + "/", Folders.MOVE, Folders.SETTINGS)
+    private val KEPT = listOf(Folders.devices.dir + "/", Folders.formerUsers.dir + "/", Folders.MOVE, Folders.SETTINGS, Folders.ADMIN_OWNER)
 
     /**
      * What to save so that [now] holds the business records of [backup]. Phones, the storage address, app

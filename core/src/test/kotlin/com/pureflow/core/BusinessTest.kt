@@ -91,7 +91,7 @@ class BusinessTest {
 
     @Test fun `restore brings records back but leaves phones, logins and the address alone`() {
         val backup = db.files + ("data/app.json" to "{}") + (Folders.MOVE to "old")
-        go(invoice()); go(DeleteUser(id(), "owner", AT, "gone", "Gone"))
+        go(invoice()); go(DeleteUser(id(), "admin", AT, "gone", "Gone"))
         go(CheckIn(id(), "kiran", AT, Device("d", "kiran", "2.8.0", 14, "x", "16", AT)))
         val restored = db.with(Backups.changes(db.files, backup))
         assertTrue(restored.invoices.isEmpty()); assertEquals(10, restored.stock("p1")); assertEquals(2, restored.nextInvoiceNumber)

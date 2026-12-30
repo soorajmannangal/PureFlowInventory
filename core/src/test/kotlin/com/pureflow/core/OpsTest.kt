@@ -104,6 +104,7 @@ class OpsTest {
 
     @Test fun `editing a user keeps the password and protects the owner`() {
         val hash = PasswordHash("s", 1, "h"); run(ChangePassword(id(), "office", AT, null, hash))
+        run(SetAdminOwner(id(), "admin", AT, "owner"))
         run(user(User("office", "Office 2", Role.OWNER), false))
         assertEquals(User("office", "Office 2", Role.OWNER, password = hash), db.users.getValue("office"))
         run(user(db.users.getValue("office").copy(active = false), false))
@@ -230,6 +231,7 @@ class OpsTest {
         run(CheckIn(id(), "kiran", AT, Device("d1", "kiran", "2.6.0", 9, "Pixel", "16", AT)))
         val r = ServiceRequest("job", db.customers.keys.first(), db.brands.keys.first(), db.models.keys.first(), "Leak", false, AT.take(10), technicianId = "t1", createdBy = "owner", createdAt = AT)
         db = db.with(mapOf(Folders.requests.write(r)))
+        run(SetAdminOwner(id(), "admin", AT, "owner"))
         val op = delete("kiran", "owner"); run(op); assertEquals(emptyMap(), op.apply(db))
         assertFalse("kiran" in db.users); assertTrue(db.profiles.isEmpty() && db.devices.isEmpty()); assertNull(db.requests.getValue("job").technicianId)
         assertFalse(db.technicians.getValue("t1").active); assertEquals(1, db.invoices.size)
@@ -243,10 +245,36 @@ class OpsTest {
 
     @Test fun `who can delete whom`() {
         run(user(User("owner2", "Second", Role.OWNER), true))
+        assertContains(refused(delete("kiran", "owner")), "role")
+        run(SetAdminOwner(id(), "admin", AT, "owner2")); assertContains(refused(delete("owner2", "owner")), "role")
+        run(SetAdminOwner(id(), "admin", AT, "owner")); assertContains(refused(delete("owner", "owner2")), "role")
         assertContains(refused(delete("owner", "owner")), "your own"); assertContains(refused(delete("admin", "admin")), "your own")
         assertContains(refused(delete("admin", "owner")), "not found"); assertContains(refused(delete("owner", "office")), "role"); assertContains(refused(delete("office", "kiran")), "role")
         run(delete("owner2", "owner")); assertContains(refused(delete("owner", "owner2")), "no longer active")
         run(delete("owner", "admin")); assertTrue(db.users.getValue("admin").active)
+    }
+
+    @Test fun `only the engineering admin chooses the admin owner, whose login other owners cannot touch`() {
+        run(user(User("owner2", "Second", Role.OWNER), true))
+        for (by in listOf("owner", "office", "kiran")) assertContains(refused(SetAdminOwner(id(), by, AT, by)), "role")
+        for (who in listOf("kiran", "office", "admin", "nobody")) assertContains(refused(SetAdminOwner(id(), "admin", AT, who)), "active owner")
+        val op = SetAdminOwner(id(), "admin", AT, "owner"); run(op); assertEquals(emptyMap(), op.apply(db)); assertEquals("owner", db.adminOwner)
+        val chosen = PasswordHash("a", 1, "b"); db = db.with(mapOf(Folders.users.write(db.users.getValue("owner").copy(password = chosen))))
+        val owner = db.users.getValue("owner")
+        assertContains(refused(SaveUser(id(), "owner2", AT, owner.copy(active = false), false)), "role")
+        assertContains(refused(SaveUser(id(), "owner2", AT, owner.copy(role = Role.ACCOUNTANT), false)), "role")
+        db.users.getValue("kiran").let { k ->
+            assertContains(refused(SaveUser(id(), "owner2", AT, k.copy(active = false), false)), "role")
+            run(SaveUser(id(), "owner", AT, k.copy(active = false), false)); assertContains(refused(SaveUser(id(), "owner2", AT, k, false)), "role")
+            run(SaveUser(id(), "owner", AT, k, false)); run(SaveUser(id(), "owner2", AT, k.copy(name = "Kiran K"), false))
+        }
+        assertContains(refused(ResetPassword(id(), "owner2", AT, "owner", chosen)), "role")
+        run(SaveUser(id(), "owner", AT, owner.copy(name = "New Name"), false)); assertEquals("owner", db.adminOwner)
+        run(ResetPassword(id(), "admin", AT, "owner", chosen))
+        assertTrue(Backups.changes(db.files, db.files - Folders.ADMIN_OWNER).isEmpty())
+        run(SetTestMode(id(), "admin", AT, true)); run(ResetData(id(), "admin", AT, true)); assertEquals("owner", db.adminOwner)
+        run(SaveUser(id(), "admin", AT, db.users.getValue("owner").copy(active = false), false)); assertNull(db.adminOwner)
+        run(SetAdminOwner(id(), "admin", AT, null)); assertNull(db.adminOwner)
     }
 
     @Test fun `a phone reports only for its own user`() {

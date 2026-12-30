@@ -21,7 +21,7 @@ Everything in the data repository is plain text, including ID card numbers and p
 
 1. On GitHub, create a fine-grained personal access token for the data repository only, with **Contents: Read and write**.
 2. First phone: add the first owner with `tools/admin.py`, commit and push the data repository, then choose *For PureFlow support* in the app and enter the repository, username and key.
-3. Everyone else: an owner opens *Users*, picks the role and sends the setup message, or lets the person scan the code on the screen. An owner can also edit, reset, deactivate or delete users there. Nobody can delete themselves, and a deleted username is never reused (`data/former-users`).
+3. Everyone else: an owner opens *Users*, picks the role and sends the setup message, or lets the person scan the code on the screen. An owner can also edit staff and reset their passwords there. Only the engineering admin and the one *admin owner* they choose (on that owner's page, kept in `data/admin-owner.json`) can delete or deactivate users, or change another owner's login. Other owners are not told that there is an admin owner, so keep it out of release notes and of anything they see. Nobody can delete themselves, and a deleted username is never reused (`data/former-users`).
 
 ## Moving the data, or replacing the key
 
