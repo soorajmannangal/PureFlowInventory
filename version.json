@@ -1,7 +1,7 @@
 {
-  "versionCode": 17,
-  "versionName": "2.8.3",
-  "file": "pureflow-2.8.3.apk",
-  "sha256": "c1f1719f706d00cbfc5594fb1931cfebdc5994665191e877befdfa572c693855",
-  "notes": "On the More page, updates now show next to Check for updates"
+  "versionCode": 18,
+  "versionName": "2.8.4",
+  "file": "pureflow-2.8.4.apk",
+  "sha256": "0614fe77fe7d01e87bfaede59f5456371b6a9d6bc869141b1a1df266233be1c4",
+  "notes": "Small improvements"
 }
