@@ -571,9 +571,9 @@ private fun About(s: Session, go: (String) -> Unit) = Section(
 }
 
 @Composable
-private fun Tools(s: Session, go: (String) -> Unit) = Section("Your tools", "Storage, team, sharing and reset") {
+private fun Tools(s: Session, go: (String) -> Unit) = Section("Your tools", "Storage, team, reports and sharing") {
     Tiles(listOf(
         Tile(R.drawable.ic_storage, Tone.WATER, "Data storage", "storage"), Tile(R.drawable.ic_bar_chart, Tone.VIOLET, "Data volume", "volume"), Tile(R.drawable.ic_insights, Tone.GOOD, "Team performance", "team"),
-        Tile(R.drawable.ic_home, Tone.WATER, "Owner's home page", "owner-home"), Tile(R.drawable.ic_share, Tone.GOOD, "Share the app", "share"), Tile(R.drawable.ic_restart_alt, Tone.WARN, "Test mode and reset", "reset"),
+        Tile(R.drawable.ic_home, Tone.WATER, "Owner's home page", "owner-home"), Tile(R.drawable.ic_share, Tone.GOOD, "Share the app", "share"), Tile(R.drawable.ic_receipt_long, Tone.WARN, "Reports", "reports"),
     )) { if (it == "share") s.shareApp() else go(it) }
 }
