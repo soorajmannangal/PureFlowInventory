@@ -1,55 +1,32 @@
 package com.pureflow.app.ui
 
-import android.content.Context
-import android.content.SharedPreferences
-import androidx.annotation.DrawableRes
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.*
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.layout.onPlaced
-import androidx.compose.ui.layout.positionInParent
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.pureflow.app.Health
 import com.pureflow.app.R
@@ -57,31 +34,17 @@ import com.pureflow.core.*
 import java.time.Duration
 import java.time.Instant
 import java.time.LocalDate
-import java.time.LocalTime
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
-import kotlin.math.PI
-import kotlin.math.sin
 
 private val longDay = DateTimeFormatter.ofPattern("EEEE, d MMMM", Locale.ENGLISH)
 private val shortDay = DateTimeFormatter.ofPattern("d MMM", Locale.ENGLISH)
-/** Below the status bar. */
-private val CoverHeight = 122.dp
-private val RingSize = 108.dp
-/** How far the photo reaches up into the cover. */
-private val RingLift = 54.dp
 private fun number(n: Int) = "%,d".format(Locale.ENGLISH, n)
 private fun saves(n: Int) = if (n == 1) "1 save" else "${number(n)} saves"
 
-private enum class Verdict(val tone: Tone, @DrawableRes val icon: Int) {
-    GOOD(Tone.GOOD, R.drawable.ic_check_circle), LATE(Tone.WARN, R.drawable.ic_warning), BAD(Tone.BAD, R.drawable.ic_warning), UNKNOWN(Tone.QUIET, R.drawable.ic_schedule),
-}
-
 /** One thing that is watched. [share] fills its gauge, when it has one. */
-private class Check(val title: String, val value: String, val detail: String, val verdict: Verdict, val route: String?, val share: Float? = null) {
-    val needsLook get() = verdict == Verdict.BAD || verdict == Verdict.LATE
-}
+private class Check(val title: String, val value: String, val detail: String, val verdict: Verdict, val route: String?, val share: Float? = null)
 
 private fun checks(s: Session, h: Health?, crashes: Int): List<Check> {
     fun verdict(good: Boolean) = if (good) Verdict.GOOD else Verdict.BAD
@@ -108,46 +71,6 @@ private fun checks(s: Session, h: Health?, crashes: Int): List<Check> {
     )
 }
 
-private enum class FrontTab(val label: String) { HEALTH("Health"), PEOPLE("People"), USAGE("Usage"), TOOLS("Tools") }
-
-/** The tab and the open sections, kept on this phone so the page comes back the way it was left. */
-private class FrontMemory(private val prefs: SharedPreferences) {
-    private val tabState = mutableStateOf(FrontTab.entries.firstOrNull { it.name == prefs.getString("tab", null) } ?: FrontTab.HEALTH)
-    var tab: FrontTab
-        get() = tabState.value
-        set(value) { tabState.value = value; prefs.edit().putString("tab", value.name).apply() }
-    private val open = mutableStateMapOf<String, Boolean>()
-    fun isOpen(section: String, usually: Boolean) = open[section] ?: prefs.getBoolean("open $section", usually)
-    fun setOpen(section: String, value: Boolean) { open[section] = value; prefs.edit().putBoolean("open $section", value).apply() }
-}
-private val LocalFront = staticCompositionLocalOf<FrontMemory> { error("Only on the front page") }
-
-/** A panel that folds away when its title is tapped. Folded, it still says the main thing in [summary]. */
-@Composable
-private fun Section(title: String, summary: String, action: String? = null, onAction: () -> Unit = {}, usuallyOpen: Boolean = true, content: @Composable ColumnScope.() -> Unit) {
-    val front = LocalFront.current
-    val open = front.isOpen(title, usuallyOpen)
-    val turn by animateFloatAsState(if (open) -90f else 90f)
-    Surface(Modifier.fillMaxWidth(), RoundedCornerShape(20.dp), MaterialTheme.colorScheme.surfaceContainerLowest) {
-        Column {
-            Row(
-                Modifier.fillMaxWidth().clickable(role = Role.Button, onClickLabel = if (open) "Close" else "Open") { front.setOpen(title, !open) }
-                    .semantics { stateDescription = if (open) "Open" else "Closed" }.heightIn(min = 52.dp).padding(horizontal = 16.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Column(Modifier.weight(1f).padding(vertical = 10.dp)) {
-                    Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                    if (!open) Text(summary, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                }
-                if (open && action != null) TextButton(onAction, contentPadding = PaddingValues(horizontal = 8.dp)) { Text(action) }
-                Spacer(Modifier.width(4.dp))
-                Box(Modifier.rotate(turn)) { Ic(R.drawable.ic_chevron_right, 24.dp, MaterialTheme.colorScheme.onSurfaceVariant) }
-            }
-            AnimatedVisibility(open) { Column(Modifier.fillMaxWidth().padding(16.dp, 0.dp, 16.dp, 16.dp), Arrangement.spacedBy(10.dp), content = content) }
-        }
-    }
-}
-
 /** The engineering admin's front page: a profile of the person who runs PureFlow, and of PureFlow itself. */
 @Composable
 fun AdminHome(s: Session, go: (String) -> Unit) {
@@ -160,185 +83,26 @@ fun AdminHome(s: Session, go: (String) -> Unit) {
     val activeToday = remember(s.db, work, today) {
         (s.db.devices.values.filter { localDay(it.lastSeen) == today }.map { it.username } + work.orEmpty().filter { it.day() == today }.map { it.doneBy }).toSet()
     }
-    val context = LocalContext.current
-    val front = remember { FrontMemory(context.getSharedPreferences("front", Context.MODE_PRIVATE)) }
-    val trouble = checks.filter { it.needsLook }.let { bad -> if (bad.isEmpty()) null else if (bad.any { it.verdict == Verdict.BAD }) Verdict.BAD else Verdict.LATE }
-    val scroll = rememberScrollState()
-    // Where the tabs reach the slim header, which then takes them over.
-    var tabsAt by remember { mutableIntStateOf(Int.MAX_VALUE) }
-    val slim = with(LocalDensity.current) { (statusBar() + 56.dp).roundToPx() }
-    val pinAt = if (tabsAt == Int.MAX_VALUE) tabsAt else (tabsAt - slim).coerceAtLeast(0)
-    LaunchedEffect(front.tab) { if (pinAt != Int.MAX_VALUE && scroll.value > pinAt) scroll.scrollTo(pinAt + 1) }
-    CompositionLocalProvider(LocalFront provides front) {
-        Box(Modifier.fillMaxSize()) {
-            Column(Modifier.fillMaxSize().verticalScroll(scroll)) {
-                Identity(s, checks, trouble, scroll, go) { front.tab = FrontTab.HEALTH }
-                Column(Modifier.padding(16.dp, 12.dp, 16.dp, 0.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Surface(shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.surfaceContainerLowest) {
-                        Row(Modifier.height(IntrinsicSize.Min).padding(8.dp, 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Figure("${people.size}", "Users") { go("users") }
-                            VerticalDivider()
-                            Figure("${activeToday.count { it in s.db.users }}", "Active today") { go("activity") }
-                            VerticalDivider()
-                            Figure(work?.count { it.day() == today }?.let(::number) ?: "…", "Saves today") { go("activity") }
-                            VerticalDivider()
-                            Figure("${s.db.devices.size}", "Phones") { go("phones") }
-                        }
-                    }
-                    UpdateCard(s)
-                    SyncBanner(s)
-                    NewMessages(s, go)
-                }
-                Box(Modifier.onPlaced { tabsAt = it.positionInParent().y.toInt() }.padding(16.dp, 12.dp)) { Tabs(front, trouble) }
-                Column(Modifier.padding(16.dp, 0.dp, 16.dp, 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    when (front.tab) {
-                        FrontTab.HEALTH -> HealthTiles(checks, go)
-                        FrontTab.PEOPLE -> { PeopleRow(s, people, work, activeToday, go); PhoneCards(s, h, go) }
-                        FrontTab.USAGE -> { Usage(s, work, today, go); Latest(s, work, go) }
-                        FrontTab.TOOLS -> { Tools(s, go); Records(s, go); About(s, go) }
-                    }
-                }
-            }
-            SlimHeader(s, scroll, pinAt, front, trouble, go)
+    FrontPage(
+        s, go, "front", listOf("Health", "People", "Usage", "Tools"),
+        FrontStatus(checks.map { it.title to it.verdict }, "App health", "Everything is running well", "Checking the app"),
+        listOf(
+            FrontFigure("${people.size}", "Users", "users"), FrontFigure("${activeToday.count { it in s.db.users }}", "Active today", "activity"),
+            FrontFigure(work?.count { it.day() == today }?.let(::number) ?: "…", "Saves today", "activity"), FrontFigure("${s.db.devices.size}", "Phones", "phones"),
+        ),
+    ) { tab ->
+        when (tab) {
+            "Health" -> HealthTiles(checks, go)
+            "People" -> { PeopleRow(s, people, work, activeToday, go); PhoneCards(s, h, go) }
+            "Usage" -> { Usage(s, work, today, go); Latest(s, work, go) }
+            "Tools" -> { Tools(s, go); Records(s, go); About(s, go) }
         }
     }
 }
-
-@Composable
-private fun statusBar() = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
-
-@Composable
-private fun Tabs(front: FrontMemory, trouble: Verdict?) = Row(Modifier.fillMaxWidth().clip(CircleShape).background(MaterialTheme.colorScheme.surfaceContainerLowest).padding(4.dp).selectableGroup()) {
-    for (t in FrontTab.entries) {
-        val on = t == front.tab
-        val back by animateColorAsState(if (on) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.primary.copy(alpha = 0f))
-        Row(
-            Modifier.weight(1f).heightIn(min = 44.dp).clip(CircleShape).background(back).selectable(on, null, null, role = Role.Tab) { front.tab = t },
-            Arrangement.spacedBy(5.dp, Alignment.CenterHorizontally), Alignment.CenterVertically,
-        ) {
-            Text(t.label, color = if (on) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelLarge, maxLines = 1)
-            if (t == FrontTab.HEALTH && trouble != null && !on) Box(Modifier.size(8.dp).clip(CircleShape).background(trouble.tone.strong()))
-        }
-    }
-}
-
-/** The cover, the photo in its health ring, and who this is. */
-@Composable
-private fun Identity(s: Session, checks: List<Check>, trouble: Verdict?, scroll: ScrollState, go: (String) -> Unit, showHealth: () -> Unit) = Box(Modifier.fillMaxWidth()) {
-    val top = statusBar()
-    Cover(scroll, top + CoverHeight)
-    Row(Modifier.fillMaxWidth().statusBarsPadding().padding(20.dp, 12.dp), verticalAlignment = Alignment.CenterVertically) {
-        val greeting = when (LocalTime.now().hour) { in 4..11 -> "Good morning"; in 12..16 -> "Good afternoon"; else -> "Good evening" }
-        Column(Modifier.weight(1f)) {
-            Text(greeting, color = OnHeader, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-            Text(LocalDate.now().format(longDay), color = OnHeaderSoft, style = MaterialTheme.typography.bodyMedium)
-        }
-        MessagesButton(s, go)
-    }
-    Row(Modifier.fillMaxWidth().padding(start = 16.dp, top = top + CoverHeight - RingLift, end = 16.dp), Arrangement.spacedBy(12.dp)) {
-        Box(Modifier.size(RingSize).clip(CircleShape).background(MaterialTheme.colorScheme.background).clickable(onClickLabel = "Open your profile", role = Role.Button) { go("profile/${s.user.username}") }, Alignment.Center) {
-            HealthRing(checks)
-            Avatar(s.user.name, RingSize - 26.dp, s.db.profile(s.user.username).photo)
-        }
-        Column(Modifier.weight(1f).padding(top = RingLift)) {
-            PlainText(s.user.name, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Spacer(Modifier.height(4.dp))
-            val bad = checks.count { it.needsLook }
-            val (line, verdict) = when {
-                trouble != null -> (if (bad == 1) "1 thing needs a look" else "$bad things need a look") to trouble
-                checks.any { it.verdict == Verdict.UNKNOWN } -> "Checking the app" to Verdict.UNKNOWN
-                else -> "Everything is running well" to Verdict.GOOD
-            }
-            Row(Modifier.clip(CircleShape).background(verdict.tone.soft()).clickable(onClickLabel = "Show app health", role = Role.Button, onClick = showHealth).padding(10.dp, 5.dp), Arrangement.spacedBy(6.dp), Alignment.CenterVertically) {
-                Ic(verdict.icon, 16.dp, verdict.tone.strong())
-                Text(line, color = verdict.tone.strong(), style = MaterialTheme.typography.labelLarge)
-            }
-        }
-    }
-}
-
-/** Deep water with a moving surface. It stands still once it is scrolled away, or when the phone has animations off. */
-@Composable
-private fun Cover(scroll: ScrollState, tall: Dp) {
-    val height = with(LocalDensity.current) { tall.roundToPx() }
-    val onScreen by remember(height) { derivedStateOf { scroll.value < height } }
-    val time: State<Float> = if (onScreen) rememberInfiniteTransition().animateFloat(0f, 1f, infiniteRepeatable(tween(12_000, easing = LinearEasing))) else remember { mutableFloatStateOf(0f) }
-    val surface = MaterialTheme.colorScheme.background
-    Canvas(Modifier.fillMaxWidth().height(tall).background(Brush.linearGradient(listOf(Color(0xFF002B45), Color(0xFF00658A), Color(0xFF1493A8))))) {
-        for ((x, start, radius) in bubbles) {
-            val up = (time.value + start) % 1f
-            drawCircle(Color.White.copy(alpha = 0.16f * (1 - up)), radius.dp.toPx(), Offset(x * size.width, size.height * (1.05f - up)))
-        }
-        wave(time.value, 0.72f, 12f, 1, 0f, Color.White.copy(alpha = 0.10f))
-        wave(time.value, 0.80f, 10f, -1, 2f, Color.White.copy(alpha = 0.14f))
-        wave(time.value, 0.92f, 7f, 1, 4f, surface)
-    }
-}
-
-/** Where each bubble is across the cover, where in its climb it starts, and its radius. */
-private val bubbles = listOf(Triple(0.08f, 0.1f, 7), Triple(0.2f, 0.55f, 12), Triple(0.33f, 0.85f, 5), Triple(0.62f, 0.3f, 6), Triple(0.74f, 0.7f, 14), Triple(0.88f, 0.45f, 8), Triple(0.95f, 0.95f, 5))
-
-/** Fills everything under a wave. [turns] is a whole number, so the loop has no visible jump. */
-private fun DrawScope.wave(time: Float, level: Float, swell: Float, turns: Int, shift: Float, color: Color) {
-    val path = Path().apply {
-        moveTo(0f, size.height)
-        for (i in 0..48) {
-            val x = i / 48f
-            lineTo(x * size.width, level * size.height + swell.dp.toPx() * sin(2 * PI.toFloat() * (x * 1.4f + time * turns) + shift))
-        }
-        lineTo(size.width, size.height); close()
-    }
-    drawPath(path, color)
-}
-
-/** One arc for each check, so trouble shows around the photo before anything is read. */
-@Composable
-private fun HealthRing(checks: List<Check>) {
-    var shown by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) { shown = true }
-    val drawn by animateFloatAsState(if (shown) 1f else 0f, tween(900, easing = FastOutSlowInEasing))
-    val colors = checks.map { if (it.verdict == Verdict.UNKNOWN) MaterialTheme.colorScheme.outlineVariant else it.verdict.tone.strong() }
-    val bad = checks.filter { it.needsLook }.joinToString { it.title }
-    Canvas(Modifier.fillMaxSize().padding(6.dp).semantics { contentDescription = if (bad.isEmpty()) "App health" else "App health. Needs a look: $bad" }) {
-        val each = 360f / colors.size
-        val line = 6.dp.toPx()
-        colors.forEachIndexed { i, c ->
-            drawArc(c, -90f + each * i + 7f, (each - 14f) * drawn, false, Offset(line / 2, line / 2), Size(size.width - line, size.height - line), style = Stroke(line, cap = StrokeCap.Round))
-        }
-    }
-}
-
-/** Keeps the name, messages and tabs in reach, and the clock readable, once the cover is scrolled away. */
-@Composable
-private fun SlimHeader(s: Session, scroll: ScrollState, from: Int, front: FrontMemory, trouble: Verdict?, go: (String) -> Unit) {
-    val shown by remember(from) { derivedStateOf { scroll.value > from } }
-    AnimatedVisibility(shown, enter = fadeIn(), exit = fadeOut()) {
-        Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.background).clickable(null, null) {}) {
-            Row(Modifier.fillMaxWidth().background(HeaderBrush).statusBarsPadding().height(56.dp).padding(horizontal = 16.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
-                Avatar(s.user.name, 36.dp, s.db.profile(s.user.username).photo)
-                PlainText(s.user.name, Modifier.weight(1f), OnHeader, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                MessagesButton(s, go)
-            }
-            Box(Modifier.padding(16.dp, 12.dp)) { Tabs(front, trouble) }
-        }
-    }
-}
-
-@Composable
-private fun RowScope.Figure(value: String, label: String, onClick: () -> Unit) = Column(
-    Modifier.weight(1f).clip(RoundedCornerShape(12.dp)).clickable(role = Role.Button, onClick = onClick).padding(vertical = 4.dp), horizontalAlignment = Alignment.CenterHorizontally,
-) {
-    Text(value, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-    Text(label, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelMedium, textAlign = TextAlign.Center)
-}
-
-/** True on a narrow phone or with large text, where words would break in the middle of a tile. */
-@Composable
-private fun tight() = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.width.toDp() / fontScale < 330.dp }
 
 @Composable
 private fun HealthTiles(checks: List<Check>, go: (String) -> Unit) = Section(
-    "App health", checks.filter { it.needsLook }.joinToString { "${it.title}: ${it.value}" }.ifEmpty { if (checks.any { it.verdict == Verdict.UNKNOWN }) "Checking" else "All ${checks.size} checks are fine" },
+    "App health", checks.filter { it.verdict.needsLook }.joinToString { "${it.title}: ${it.value}" }.ifEmpty { if (checks.any { it.verdict == Verdict.UNKNOWN }) "Checking" else "All ${checks.size} checks are fine" },
 ) {
     for (pair in checks.chunked(if (tight()) 1 else 2)) Row(Modifier.height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         for (c in pair) {
@@ -370,11 +134,6 @@ private fun Gauge(share: Float, tone: Tone) {
         drawArc(color, -90f, 360f * share.coerceIn(0f, 1f), false, at, box, style = Stroke(line, cap = StrokeCap.Round))
     }
 }
-
-/** A row that scrolls to the edges of its panel. */
-@Composable
-private fun SideScroll(gap: Dp, content: @Composable RowScope.() -> Unit) =
-    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), Arrangement.spacedBy(gap), content = content)
 
 @Composable
 private fun PeopleRow(s: Session, people: List<User>, work: List<Save>?, activeToday: Set<String>, go: (String) -> Unit) = Section("Who uses PureFlow", "${people.count { it.username in activeToday }} of ${people.size} active today", action = "Users", onAction = { go("users") }) {
@@ -524,24 +283,6 @@ private fun Latest(s: Session, work: List<Save>?, go: (String) -> Unit) = Sectio
     }
 }
 
-/** A tinted square that opens something. */
-private class Tile(val icon: Int, val tone: Tone, val label: String, val route: String, val value: String? = null)
-
-@Composable
-private fun Tiles(tiles: List<Tile>, go: (String) -> Unit) {
-    val across = if (tight()) 2 else 3
-    for (row in tiles.chunked(across)) Row(Modifier.height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        for (t in row) Surface({ go(t.route) }, Modifier.weight(1f).fillMaxHeight(), shape = RoundedCornerShape(18.dp), color = t.tone.soft(), contentColor = t.tone.strong()) {
-            Column(Modifier.padding(8.dp, 14.dp), Arrangement.spacedBy(6.dp, Alignment.CenterVertically), Alignment.CenterHorizontally) {
-                Ic(t.icon, 26.dp)
-                if (t.value != null) Text(t.value, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                Text(t.label, style = MaterialTheme.typography.labelMedium, textAlign = TextAlign.Center)
-            }
-        }
-        repeat(across - row.size) { Spacer(Modifier.weight(1f)) }
-    }
-}
-
 /** How much people keep in PureFlow. Amounts of money stay on the owner's pages. */
 @Composable
 private fun Records(s: Session, go: (String) -> Unit) = Section("What PureFlow holds", "Customers ${number(s.db.customers.size)}, invoices ${number(s.db.invoices.size)}", usuallyOpen = false) {
@@ -553,21 +294,6 @@ private fun Records(s: Session, go: (String) -> Unit) = Section("What PureFlow h
         Tile(R.drawable.ic_verified_user, Tone.WATER, "AMC contracts", "amcs", number(s.db.amcs.size)),
         Tile(R.drawable.ic_inventory_2, Tone.VIOLET, "Parts", "stock", number(s.db.parts.size)),
     ), go)
-}
-
-@Composable
-private fun About(s: Session, go: (String) -> Unit) = Section(
-    "About you", s.db.profile(s.user.username).let { "${it.done} of ${it.steps.size} details added" }, action = "Edit", onAction = { go("profile/${s.user.username}/edit") }, usuallyOpen = false,
-) {
-    val p = s.db.profile(s.user.username)
-    @Composable
-    fun line(icon: Int, title: String, text: String?, route: String) = Item(
-        text ?: "Not added yet", title, leading = { IconTile(icon, if (text == null) Tone.QUIET else Tone.WATER, 40.dp) }, end = { Chevron() },
-    ) { go(route) }
-    line(R.drawable.ic_phone_android, "Phone number", p.phone.ifBlank { null }, "profile/${s.user.username}/edit")
-    line(R.drawable.ic_place, "Address", p.address.ifBlank { null }, "profile/${s.user.username}/edit")
-    line(R.drawable.ic_badge, "ID card", p.idType?.let { "${it.label} ending ${p.idLast}" }, "profile/${s.user.username}")
-    if (!p.complete) { Meter(p.done / p.steps.size.toFloat(), Tone.VIOLET); Hint("${p.done} of ${p.steps.size} complete: photo, phone number and ID card") }
 }
 
 @Composable

@@ -127,9 +127,7 @@ class ScreensTest {
     @Test fun `request to invoice, tapped through`() {
         show("sooraj")
         shot("home")
-        rule.onNodeWithText("Running low").performScrollTo(); shot("home-lower")
-        rule.onNodeWithText("Good", substring = true).performScrollTo()
-        tap("New request")
+        tap("Shop"); tap("New request")
         type("Mobile number", "9000012345"); type("Name", "Latha")
         tap("Brand"); tap("Aqua Guard"); tap("Model"); tap("Purit")
         type("Problem", "No water flow")
@@ -529,7 +527,7 @@ class ScreensTest {
     }
 
     @Test fun `owner follows the team and views a technician's home page`() {
-        show("sooraj"); tap("Team"); shot("team"); rule.onNodeWithText("Dev Admin").assertDoesNotExist()
+        show("sooraj"); tap("Shop"); tap("Team"); shot("team"); rule.onNodeWithText("Dev Admin").assertDoesNotExist()
         tap("Kiran"); shot("team-member"); rule.onNodeWithText("Latest work in the app").performScrollTo(); rule.onNodeWithText("Create invoice").assertExists()
         rule.onNodeWithText("See their home page").performScrollTo(); tap("See their home page"); shot("view-home")
         rule.onNodeWithText("Your open jobs").assertExists()
@@ -562,7 +560,7 @@ class ScreensTest {
     @Test fun `the engineering admin works as an owner and comes back`() {
         apply(SendMessage("m", "meera", at, "sooraj", "Private words"))
         show("dev", "users"); tap("Sooraj"); rule.onNodeWithText("Work as Sooraj").performScrollTo(); shot("work-as-button"); tap("Work as Sooraj")
-        rule.onNodeWithText("Working as Sooraj").assertIsDisplayed(); rule.onNodeWithText("Private words").assertDoesNotExist(); shot("work-as-home")
+        rule.onNodeWithText("Working as Sooraj").assertIsDisplayed(); rule.onNodeWithText("Private words").assertDoesNotExist(); shot("work-as-home"); tap("Shop")
         rule.onAllNodesWithText("Reports").onFirst().performClick(); rule.waitForIdle(); rule.onNodeWithText("12 months").assertExists(); rule.onNodeWithText("Working as Sooraj").assertIsDisplayed(); shot("work-as-report")
         rule.onNodeWithContentDescription("Back").performClick(); rule.waitForIdle()
         tap("More"); for (hidden in listOf("Messages", "Sign out", "Change password", "Phones")) rule.onNodeWithText(hidden).assertDoesNotExist()
