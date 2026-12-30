@@ -1,7 +1,7 @@
 {
-  "versionCode": 8,
-  "versionName": "2.5.1",
-  "file": "pureflow-2.5.1.apk",
-  "sha256": "a2a3171a882b15e4c1eb7d7613c9893e580d50752d039719b2a532f3862dac05",
-  "notes": "Messages between users, with read ticks and notifications"
+  "versionCode": 9,
+  "versionName": "2.6.0",
+  "file": "pureflow-2.6.0.apk",
+  "sha256": "4e2b212a2e84cb28431eeef6dea0562fc5755800c5e02a2a141da70e96ce7ba9",
+  "notes": "Owners can delete staff and other owners"
 }
