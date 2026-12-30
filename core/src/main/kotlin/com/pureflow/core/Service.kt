@@ -57,6 +57,8 @@ data class Job(
     val by: String = "",
     val at: String = "",
     val photos: List<JobPhoto> = emptyList(),
+    /** Every time the customer was not home, as instants. */
+    val notHomeAt: List<String> = emptyList(),
 )
 
 const val MAX_JOB_PHOTOS = 8

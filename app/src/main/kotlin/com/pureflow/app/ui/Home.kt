@@ -15,6 +15,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -61,6 +62,7 @@ class Shortcut(val text: String, @DrawableRes val icon: Int, val route: String)
 fun QuickGrid(go: (String) -> Unit, shortcuts: List<Shortcut>) {
     for (row in shortcuts.chunked(3)) Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         for (q in row) Quick(q.text, q.icon) { go(q.route) }
+        repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
     }
 }
 
@@ -91,6 +93,11 @@ private fun OwnerHome(s: Session, go: (String) -> Unit) {
             Stat("${remember(s.db, today) { s.db.servicesOverdue(today).size }}", "Overdue services", R.drawable.ic_event_repeat, Tone.VIOLET, Modifier.weight(1f)) { go("due") }
             Stat("${low.size}", "Low stock", R.drawable.ic_inventory_2, Tone.BAD, Modifier.weight(1f)) { go("stock") }
         }
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Stat(rupees(remember(s.db) { s.db.unpaid().sumOf(s.db::duePaise) }), "To collect", R.drawable.ic_currency_rupee, Tone.WARN, Modifier.weight(1f)) { go("payments") }
+            Stat("${remember(s.db, today) { s.db.amcsToRenew(today).size }}", "AMC to renew", R.drawable.ic_verified_user, Tone.GOOD, Modifier.weight(1f)) { go("amcs") }
+        }
+        TodayPlan(s, go)
         Panel("Team this week", action = "See all", onAction = { go("team") }) {
             val team = remember(s.db, s.user, today) { s.db.team(s.user).map { it to s.db.performance(it, today.minusDays(6), today) } }
             if (team.isEmpty()) {
@@ -106,6 +113,15 @@ private fun OwnerHome(s: Session, go: (String) -> Unit) {
     }
 }
 
+/** The owner's own home page, for the engineering admin to try. */
+@Composable
+fun OwnerHomeScreen(s: Session, go: (String) -> Unit, back: () -> Unit) {
+    if (!s.can(Action.RUN_APP)) return Page("Not available", back) { padding -> PageColumn(padding) { Hint("This page is only for the engineering admin.") } }
+    Page("Owner's home page", back, "Everything here works and saves under your name") { padding ->
+        Box(Modifier.padding(padding).consumeWindowInsets(WindowInsets.statusBars)) { OwnerHome(s, go) }
+    }
+}
+
 @Composable
 private fun AccountantHome(s: Session, go: (String) -> Unit) {
     val today = LocalDate.now()
@@ -116,10 +132,11 @@ private fun AccountantHome(s: Session, go: (String) -> Unit) {
     HomePage(s, go, listOf("Calls to make" to "${calls.size}", "To assign" to "${toAssign.size}", "Services to book" to "${due.size}")) {
         QuickGrid(go, listOf(
             Shortcut("New inquiry", R.drawable.ic_storefront, "inquiry/new"), Shortcut("New request", R.drawable.ic_build, "request/new"), Shortcut("New invoice", R.drawable.ic_receipt_long, "invoice/new"),
-            Shortcut("Customers", R.drawable.ic_groups, "customers"), Shortcut("Services due", R.drawable.ic_event_repeat, "due"), Shortcut("Reports", R.drawable.ic_bar_chart, "reports"),
+            Shortcut("Customers", R.drawable.ic_groups, "customers"), Shortcut("Services due", R.drawable.ic_event_repeat, "due"), Shortcut("Payments", R.drawable.ic_currency_rupee, "payments"),
         ))
         ProfilePrompt(s, go)
         GettingStarted(s, go)
+        TodayPlan(s, go)
         Panel("Call back today", action = "Inquiries", onAction = { go("inquiries") }) {
             if (calls.isEmpty()) Hint("Nobody to call back today.")
             for (q in calls.take(4)) InquiryItem(s, q) { go("inquiry/${q.id}") }
@@ -130,7 +147,7 @@ private fun AccountantHome(s: Session, go: (String) -> Unit) {
         }
         Panel("Services to book", action = "See all", onAction = { go("due") }) {
             if (due.isEmpty()) Hint("Nothing overdue or due this week.")
-            for (i in due.take(4)) DueItem(s, i) { go("invoice/${i.id}") }
+            for (d in due.take(4)) DueItem(s, d) { go("invoice/${d.invoice.id}") }
         }
         LowStock(s, remember(s.db) { s.db.lowStock() }, go)
     }
@@ -139,9 +156,12 @@ private fun AccountantHome(s: Session, go: (String) -> Unit) {
 @Composable
 private fun TechnicianHome(s: Session, go: (String) -> Unit) {
     val today = LocalDate.now()
-    val jobs = remember(s.db, s.user) { s.db.openRequests().filter { s.user.isAssigned(it) } }
+    val jobs = remember(s.db, s.user) { s.db.inOrder(s.db.openRequests().filter { s.user.isAssigned(it) }) }
+    val now = jobs.count { s.db.job(it.id).date == "$today" }
+    val cash = remember(s.db, s.user) { s.db.cashWithTechnicians()[s.user.technicianId] ?: 0 }
     val done = remember(s.db, s.user, today) { s.db.invoicesBetween(today.withDayOfMonth(1), today).filter { it.technicianId == s.user.technicianId && it.cancelledAt == null } }
-    HomePage(s, go, listOf("Your open jobs" to "${jobs.size}", "Done this month" to "${done.size}")) {
+    HomePage(s, go, listOf("Your open jobs" to "${jobs.size}", "Visits today" to "$now", "Done this month" to "${done.size}")) {
+        LanguagePrompt(s)
         ProfilePrompt(s, go)
         Heading("Your jobs")
         if (jobs.isEmpty()) Panel { Empty(R.drawable.ic_task_alt, "No open jobs", "New jobs show up here when they are given to you.") }
@@ -154,11 +174,30 @@ private fun TechnicianHome(s: Session, go: (String) -> Unit) {
         if (jobs.size > 5) TextButton({ go("requests") }, Modifier.align(Alignment.CenterHorizontally)) { Text("See all ${jobs.size} jobs") }
         QuickGrid(go, listOf(
             Shortcut("New request", R.drawable.ic_build, "request/new"), Shortcut("Services due", R.drawable.ic_event_repeat, "due"), Shortcut("Stock", R.drawable.ic_inventory_2, "stock"),
+            Shortcut("Day plan", R.drawable.ic_calendar_month, "plan"), Shortcut("Payments", R.drawable.ic_currency_rupee, "payments"),
         ))
+        if (cash > 0) Panel(onClick = { go("payments") }) { Item("Cash with you", "Give it to the office", leading = { IconTile(R.drawable.ic_currency_rupee, Tone.WARN) }, end = { Text(rupees(cash), style = MaterialTheme.typography.titleMedium) }) }
         if (done.isNotEmpty()) Panel("Done recently", action = "Invoices", onAction = { go("invoices") }) {
             for (i in done.take(3)) InvoiceItem(s, i, s.db.customers[i.customerId]?.name ?: "Unknown customer") { go("invoice/${i.id}") }
         }
     }
+}
+
+@Composable
+private fun TodayPlan(s: Session, go: (String) -> Unit) {
+    val plan = remember(s.db, LocalDate.now()) { s.db.plan(LocalDate.now()) }
+    Panel("Visits today", action = "Day plan", onAction = { go("plan") }) {
+        if (plan.isEmpty()) Hint("No visits planned for today.")
+        for (j in plan.take(4)) RequestItem(s, j.request, calls = false) { go("request/${j.request.id}") }
+        if (plan.size > 4) Hint("${plan.size - 4} more")
+    }
+}
+
+/** Shown to technicians until they have chosen a language on this phone. */
+@Composable
+private fun LanguagePrompt(s: Session) {
+    if (s.viewing || s.phone.lang != null) return
+    Panel("Language / ഭാഷ") { Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { for (l in Lang.entries) FilledTonalButton({ s.phone.setLang(l) }, Modifier.weight(1f)) { PlainText(l.label) } } }
 }
 
 @Composable
@@ -252,51 +291,77 @@ private fun GettingStarted(s: Session, go: (String) -> Unit) {
 }
 
 @Composable
-fun DueItem(s: Session, i: Invoice, modifier: Modifier = Modifier, onClick: (() -> Unit)?) {
-    val c = s.db.customers[i.customerId]
-    val days = daysFromToday(i.nextServiceDate)
+fun DueItem(s: Session, d: Due, modifier: Modifier = Modifier, onClick: (() -> Unit)?) {
+    val c = s.db.customers[d.invoice.customerId]
+    val on = d.date.toString()
+    val days = daysFromToday(on)
     Item(
-        c?.name ?: "Unknown customer", "Last visit ${day(i.date)}", modifier, leading = { Avatar(c?.name ?: "?") },
+        c?.name ?: "Unknown customer", listOfNotNull(d.purifier?.let(s.db::labelOf), "Last visit ${day(d.invoice.date)}", d.followUp?.note?.ifBlank { null }).joinToString("\n"), modifier, leading = { Avatar(c?.name ?: "?") },
         end = { if (c != null) CallButton(c.phone) },
         chips = {
+            if (d.openRequest != null) Chip("Request is open", Tone.GOOD, R.drawable.ic_build)
             when {
-                days < 0 -> Chip("Overdue since ${day(i.nextServiceDate)}", Tone.BAD, R.drawable.ic_warning)
+                d.followUp != null -> Chip(if (days < 0) "Call was due ${day(on)}" else if (days == 0L) "Call today" else "Call on ${day(on)}", if (days < 0) Tone.BAD else Tone.WATER, R.drawable.ic_call)
+                days < 0 -> Chip("Overdue since ${day(on)}", Tone.BAD, R.drawable.ic_warning)
                 days == 0L -> Chip("Due today", Tone.WARN, R.drawable.ic_schedule)
                 days == 1L -> Chip("Due tomorrow", Tone.WARN, R.drawable.ic_schedule)
-                else -> Chip("Due in $days days, ${day(i.nextServiceDate)}", Tone.WATER, R.drawable.ic_calendar_month)
+                else -> Chip("Due in $days days, ${day(on)}", Tone.WATER, R.drawable.ic_calendar_month)
             }
         },
         onClick = onClick,
     )
 }
 
-private enum class Due(val label: String) { OVERDUE("Overdue"), WEEK("Next 7 days"), MONTH("Next 30 days"), DATES("Choose dates") }
+private enum class DueFilter(val label: String) { OVERDUE("Overdue"), WEEK("Next 7 days"), MONTH("Next 30 days"), DATES("Choose dates") }
 
 @Composable
 fun DueScreen(s: Session, go: (String) -> Unit, back: () -> Unit) {
     val today = LocalDate.now()
     var from by rememberSaveable { mutableStateOf(today) }
     var to by rememberSaveable { mutableStateOf(today.plusDays(90)) }
-    var pick by rememberSaveable { mutableStateOf(Due.MONTH) }
+    var pick by rememberSaveable { mutableStateOf(DueFilter.MONTH) }
     val list = remember(s.db, s.user, pick, from, to, today) {
         when (pick) {
-            Due.OVERDUE -> s.db.servicesOverdue(today)
-            Due.WEEK -> s.db.servicesDue(today, today.plusDays(7))
-            Due.MONTH -> s.db.servicesDue(today, today.plusDays(30))
-            Due.DATES -> s.db.servicesDue(from, to)
-        }.filter { s.user.canSee(it) }
+            DueFilter.OVERDUE -> s.db.servicesOverdue(today)
+            DueFilter.WEEK -> s.db.servicesDue(today, today.plusDays(7))
+            DueFilter.MONTH -> s.db.servicesDue(today, today.plusDays(30))
+            DueFilter.DATES -> s.db.servicesDue(from, to)
+        }.filter { s.user.canSee(it.invoice) }
     }
+    val context = LocalContext.current
+    var calling by remember { mutableStateOf<Due?>(null) }
+    var stopping by remember { mutableStateOf<Due?>(null) }
     Page("Services due", back, "Customers to call for their next service") { padding ->
         PageList(padding) {
-            item { Choices(Due.entries, pick, { it.label }) { pick = it } }
-            if (pick == Due.DATES) item { Panel { DateRange(from, to) { a, b -> from = a; to = b } } }
+            item { Choices(DueFilter.entries, pick, { it.label }) { pick = it } }
+            if (pick == DueFilter.DATES) item { Panel { DateRange(from, to) { a, b -> from = a; to = b } } }
             if (list.isEmpty()) item { Empty(R.drawable.ic_event_repeat, "No services here", "Service dates come from your invoices.") }
-            items(list, key = { it.id }) { i ->
+            items(list, key = { it.invoice.id }) { d ->
                 Panel {
-                    DueItem(s, i) { go("invoice/${i.id}") }
-                    FilledTonalButton({ go("request/new?customer=${i.customerId}") }, Modifier.fillMaxWidth()) { Text("Create service request") }
+                    DueItem(s, d) { go("invoice/${d.invoice.id}") }
+                    if (d.openRequest != null) FilledTonalButton({ go("request/${d.openRequest!!.id}") }, Modifier.fillMaxWidth()) { Text("Open service request") }
+                    else FilledTonalButton({ go("request/new?customer=${d.invoice.customerId}" + (d.purifier?.let { "&purifier=${it.id}" } ?: "")) }, Modifier.fillMaxWidth()) { Text("Create service request") }
+                    val c = s.db.customers[d.invoice.customerId]
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        if (c != null) OutlinedButton({ context.whatsApp(c.phone, s.db.serviceText(d)) }, Modifier.weight(1f), contentPadding = PaddingValues(6.dp)) { Text("WhatsApp") }
+                        OutlinedButton({ calling = d }, Modifier.weight(1f), contentPadding = PaddingValues(6.dp)) { Text("Call later") }
+                    }
+                    TextButton({ stopping = d }, Modifier.align(Alignment.CenterHorizontally)) { Text("Customer is not interested") }
                 }
             }
+        }
+    }
+    calling?.let { d ->
+        var again by remember { mutableStateOf(today.plusDays(7)) }
+        var note by remember { mutableStateOf("") }
+        FormDialog("Call again later", "Save", !s.busy, { calling = null }, {
+            s.save(SaveFollowUp(newId(), s.user.username, nowIso(), FollowUp(d.invoice.id, again.toString(), note = note, by = "", at = ""))) { calling = null }
+        }) { DateField("Call again on", again, Modifier.fillMaxWidth()) { again = it }; Field("Note (optional)", note, { note = it }) }
+    }
+    stopping?.let { d ->
+        ReasonDialog("Stop reminding?", "This service leaves the list. The next invoice for this customer plans a new one.", "Stop reminding", { stopping = null }) {
+            stopping = null
+            s.save(SaveFollowUp(newId(), s.user.username, nowIso(), FollowUp(d.invoice.id, stopped = true, note = it, by = "", at = ""))) {}
         }
     }
 }

@@ -18,6 +18,7 @@ enum class ListKind(val title: String, val one: String, val about: String, @Draw
     MODELS("Models", "model", "The purifiers of each brand", R.drawable.ic_water_drop),
     TECHNICIANS("Technicians", "technician", "People who visit customers", R.drawable.ic_engineering),
     WORK_TYPES("Work types", "work type", "What an invoice item can be", R.drawable.ic_handyman),
+    SUPPLIERS("Suppliers", "supplier", "Where you buy parts", R.drawable.ic_storefront),
 }
 
 private class Entry(@DrawableRes val icon: Int, val title: String, val detail: String, val onClick: () -> Unit)
@@ -48,6 +49,7 @@ fun MoreScreen(s: Session, go: (String) -> Unit) {
                 "PureFlow app",
                 Entry(R.drawable.ic_phone_android, "Phones", "Versions, speed and crashes") { go("phones") }.takeIf { s.can(Action.RUN_APP) },
                 Entry(R.drawable.ic_storage, "Data storage", "Where the data is kept, keys and backup") { go("storage") }.takeIf { s.can(Action.RUN_APP) },
+                Entry(R.drawable.ic_home, "Owner's home page", "Try what an owner sees and does") { go("owner-home") }.takeIf { s.can(Action.RUN_APP) },
                 Entry(R.drawable.ic_restart_alt, "Test mode and reset", "Start again from zero") { go("reset") }.takeIf { s.can(Action.RUN_APP) },
             )
             group(
@@ -57,8 +59,12 @@ fun MoreScreen(s: Session, go: (String) -> Unit) {
                 Entry(R.drawable.ic_inventory_2, "Stock", "Parts and quantities") { go("stock") }.takeIf { s.user.admin },
                 Entry(R.drawable.ic_groups, "Customers", "Contacts and full history") { go("customers") }.takeIf { s.can(Action.SEE_CUSTOMERS) },
                 Entry(R.drawable.ic_storefront, "Sale inquiries", "People who want to buy a purifier") { go("inquiries") }.takeIf { s.can(Action.MANAGE_INQUIRIES) },
+                Entry(R.drawable.ic_calendar_month, "Day plan", "Visits by technician and time") { go("plan") },
+                Entry(R.drawable.ic_currency_rupee, "Payments", "What to collect, and what came in") { go("payments") },
+                Entry(R.drawable.ic_verified_user, "AMC contracts", "Visits left and renewals") { go("amcs") }.takeIf { s.can(Action.SEE_CUSTOMERS) },
+                Entry(R.drawable.ic_storefront, "Shop details", "Name, logo, UPI and GST on invoices") { go("shop") }.takeIf { s.can(Action.MANAGE_SHOP) },
                 Entry(R.drawable.ic_event_repeat, "Services due", "Who to call next") { go("due") },
-                Entry(R.drawable.ic_bar_chart, "Reports", "Sales, technicians and parts used") { go("reports") }.takeIf { s.can(Action.SEE_SALES) },
+                Entry(R.drawable.ic_bar_chart, "Reports", "11 reports to read and share") { go("reports") }.takeIf { s.can(Action.SEE_REPORTS) },
                 Entry(R.drawable.ic_swap_vert, "Stock movements", "What went in and out, and who did it") { go("movements") }.takeIf { s.can(Action.CHANGE_STOCK) },
             )
             group(
@@ -72,6 +78,8 @@ fun MoreScreen(s: Session, go: (String) -> Unit) {
             }
             group(
                 "This app",
+                Entry(R.drawable.ic_notes, "Language / ഭാഷ", (s.phone.lang ?: Lang.ENGLISH).label) { s.phone.setLang(if (s.phone.lang == Lang.MALAYALAM) Lang.ENGLISH else Lang.MALAYALAM) },
+                s.phone.locked?.let { on -> Entry(R.drawable.ic_lock, "Fingerprint lock", if (on) "On. Tap to turn it off" else "Off. Tap to turn it on") { s.phone.setLock(!on) } },
                 Entry(R.drawable.ic_lock_reset, "Change password", "") { go("password") },
                 Entry(R.drawable.ic_share, "Share the app", "Send PureFlow to another phone", s.shareApp),
                 if (s.update == null) Entry(R.drawable.ic_system_update, "Check for updates", "You have version ${s.version}", s.checkForUpdate)
@@ -97,6 +105,7 @@ fun ListScreen(s: Session, kind: ListKind, back: () -> Unit) {
             ListKind.MODELS -> s.db.models.values.map { Row(it.id, it.name, listOf(s.db.brands[it.brandId]?.name ?: "?", it.details).filter(String::isNotBlank).joinToString("\n")) }
             ListKind.TECHNICIANS -> s.db.technicians.values.map { Row(it.id, it.name, it.phone) }
             ListKind.WORK_TYPES -> s.db.workTypes.values.map { Row(it.id, it.name, "") }
+            ListKind.SUPPLIERS -> s.db.suppliers.values.map { Row(it.id, it.name, listOf(it.phone, it.details).filter(String::isNotBlank).joinToString("\n")) }
         }.filter { (it.title + " " + it.detail).contains(search.trim(), true) }.sortedBy { it.title.lowercase() }
     }
     Page(kind.title, back, kind.about, fab = { AddButton("New ${kind.one}") { editing = "" } }) { padding ->
@@ -120,9 +129,9 @@ fun EntryDialog(s: Session, kind: ListKind, id: String?, onClose: () -> Unit) {
     val db = s.db
     val technicianBefore = db.technicians[id]
     val modelBefore = db.models[id]
-    var name by remember { mutableStateOf(db.brands[id]?.name ?: modelBefore?.name ?: technicianBefore?.name ?: db.workTypes[id]?.name ?: "") }
-    var details by remember { mutableStateOf(db.brands[id]?.details ?: modelBefore?.details ?: technicianBefore?.details ?: "") }
-    var phone by remember { mutableStateOf(technicianBefore?.phone ?: "") }
+    var name by remember { mutableStateOf(db.brands[id]?.name ?: modelBefore?.name ?: technicianBefore?.name ?: db.workTypes[id]?.name ?: db.suppliers[id]?.name ?: "") }
+    var details by remember { mutableStateOf(db.brands[id]?.details ?: modelBefore?.details ?: technicianBefore?.details ?: db.suppliers[id]?.details ?: "") }
+    var phone by remember { mutableStateOf(technicianBefore?.phone ?: db.suppliers[id]?.phone ?: "") }
     var active by remember { mutableStateOf(technicianBefore?.active ?: true) }
     var brand by remember { mutableStateOf(db.brands[modelBefore?.brandId]) }
     FormDialog("${if (id == null) "New" else "Edit"} ${kind.one}", "Save", name.isNotBlank() && (kind != ListKind.MODELS || brand != null) && !s.busy, onClose, {
@@ -132,12 +141,13 @@ fun EntryDialog(s: Session, kind: ListKind, id: String?, onClose: () -> Unit) {
             ListKind.MODELS -> SaveModel(opId, by, at, Model(key, brand!!.id, name, details.trim()))
             ListKind.TECHNICIANS -> SaveTechnician(opId, by, at, Technician(key, name, phone.trim(), details.trim(), active))
             ListKind.WORK_TYPES -> SaveWorkType(opId, by, at, WorkType(key, name))
+            ListKind.SUPPLIERS -> SaveSupplier(opId, by, at, Supplier(key, name, phone.trim(), details.trim()))
         }, onClose)
     }) {
         // Requests keep their brand and model together, so a model stays with its brand.
         if (kind == ListKind.MODELS) Picker("Brand", db.brands.values.sortedBy { it.name }, brand, { it.name }, enabled = id == null) { brand = it }
         Field("Name", name, { name = it })
-        if (kind == ListKind.TECHNICIANS) Field("Phone", phone, { phone = it }, KeyboardType.Phone)
+        if (kind == ListKind.TECHNICIANS || kind == ListKind.SUPPLIERS) Field("Phone", phone, { phone = it }, KeyboardType.Phone)
         if (kind != ListKind.WORK_TYPES) Field("Details (optional)", details, { details = it })
         if (kind == ListKind.TECHNICIANS) Row(verticalAlignment = Alignment.CenterVertically) {
             Text("Active", Modifier.weight(1f)); Switch(active, { active = it })

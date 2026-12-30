@@ -242,10 +242,14 @@ class ScreensTest {
         rule.onNodeWithText("Deactivate user").assertDoesNotExist()
     }
 
-    @Test fun `accountant sees reports but not users`() {
-        show("meera", "more"); rule.onNodeWithText("Users").assertDoesNotExist()
-        tap("Reports"); tap("12 months"); shot("reports")
-        rule.onNodeWithText("Sales by technician").assertExists()
+    @Test fun `only owners see reports`() {
+        show("meera", "more"); for (hidden in listOf("Users", "Reports", "Shop details")) rule.onNodeWithText(hidden).assertDoesNotExist()
+    }
+
+    @Test fun `the accountant cannot open a report by address`() { show("meera", "report/DAILY"); rule.onNodeWithText("Only owners can see reports.").assertExists() }
+
+    @Test fun `owner reads the overview`() {
+        show("sooraj", "more"); tap("Reports"); shot("reports"); tap("12 months"); rule.onNodeWithText("Sales by technician").performScrollTo(); shot("reports-lower")
     }
 
     @Test fun `accountant takes a sale inquiry through to an invoice`() {
@@ -299,7 +303,9 @@ class ScreensTest {
     }
 
     @Test fun `services due leads to a request for that customer`() {
-        show("sooraj", "due"); shot("due"); tap("Create service request")
+        show("sooraj", "due"); shot("due"); rule.onNodeWithText("Open service request").assertExists()
+        for (r in db.requests.values.filter { it.customerId == "c1" && it.status == RequestStatus.PLACED }) apply(RejectRequest("x-${r.id}", "sooraj", at, r.id, "Asked twice"))
+        rule.waitForIdle(); tap("Create service request")
         rule.onNodeWithText("Existing customer").assertExists()
     }
 

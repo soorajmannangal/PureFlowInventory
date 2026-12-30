@@ -37,6 +37,7 @@ object Folders {
     val followUps = Folder("data/follow-ups", FollowUp.serializer()) { it.invoiceId }
     val partPrices = Folder("data/part-prices", PartPrice.serializer()) { it.partId }
     val suppliers = Folder("data/suppliers", Supplier.serializer()) { it.id }
+    const val TARGET = "data/target.json"
     const val SHOP = "data/shop.json"
     const val SETTINGS = "data/app.json"
     const val MOVE = "data/move.json"
@@ -74,6 +75,7 @@ class Db(val files: Map<String, String>) {
     val partPrices: Map<String, PartPrice>
     val suppliers: Map<String, Supplier>
     val shop: Shop
+    val target: Target
     val counters: Counters
     val settings: AppSettings
     val move: Move?
@@ -122,6 +124,7 @@ class Db(val files: Map<String, String>) {
                 null
             }
         }
+        target = single(Folders.TARGET, Target.serializer()) ?: Target()
         shop = single(Folders.SHOP, Shop.serializer()) ?: Shop()
         counters = single(Folders.COUNTERS, Counters.serializer()) ?: Counters()
         settings = single(Folders.SETTINGS, AppSettings.serializer()) ?: AppSettings()

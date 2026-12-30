@@ -29,6 +29,20 @@ class StorageDesk(
     val checkOldPlace: () -> Unit = {},
     val move: (repo: String, key: String, phones: List<Device>, onDone: () -> Unit) -> Unit = { _, _, _, _ -> },
     val backup: () -> Unit = {},
+    val backups: BackupState = BackupState(),
+    val loadBackups: () -> Unit = {},
+    val backUpNow: () -> Unit = {},
+    val setBackupPlace: (repo: String, key: String) -> Unit = { _, _ -> },
+    val forgetBackupPlace: () -> Unit = {},
+    val restoreKept: (String) -> Unit = {},
+    val restoreNight: (Version) -> Unit = {},
+    val restoreFile: () -> Unit = {},
+)
+
+/** [repo] is null while backups stay on this phone only. [kept] are the names of the copies here, [nights] those in the repository. */
+class BackupState(
+    val repo: String? = null, val at: String? = null, val problem: String? = null, val working: String? = null,
+    val kept: List<String> = emptyList(), val nights: List<Version> = emptyList(),
 )
 
 /** Phones of people who can still sign in. The key must not reach anyone else. */
@@ -41,7 +55,7 @@ fun StorageScreen(s: Session, back: () -> Unit) {
     var changing by remember { mutableStateOf(false) }
     var asking by remember { mutableStateOf<Change?>(null) }
     NoScreenshots()
-    LaunchedEffect(desk.repo) { desk.checkOldPlace() }
+    LaunchedEffect(desk.repo) { desk.checkOldPlace(); desk.loadBackups() }
     Page("Data storage", back, "Only you can see this page") { padding ->
         PageColumn(padding) {
             Panel {
@@ -49,6 +63,7 @@ fun StorageScreen(s: Session, back: () -> Unit) {
                 OutlinedButton(desk.backup, Modifier.fillMaxWidth()) { Ic(R.drawable.ic_share, 18.dp); Spacer(Modifier.width(8.dp)); Text("Export backup") }
                 Hint("A zip file with everything, including customers. Keep it private.")
             }
+            BackupPanel(desk)
             s.db.move?.let { MoveProgress(s, it) }
             when (val old = desk.oldPlace) {
                 null -> Unit
@@ -74,6 +89,55 @@ fun StorageScreen(s: Session, back: () -> Unit) {
             else "Everything is copied and compared first. Then the phones switch by themselves. The old repository stays as it is.",
             if (c.keyOnly) "Replace" else "Move", { asking = null },
         ) { asking = null; desk.move(c.repo, c.key, c.phones) { changing = false } }
+    }
+}
+
+private class Restore(val name: String, val start: () -> Unit)
+
+@Composable
+private fun BackupPanel(desk: StorageDesk) {
+    val b = desk.backups
+    val context = LocalContext.current
+    var placing by remember { mutableStateOf(false) }
+    var choosing by remember { mutableStateOf(false) }
+    var asking by remember { mutableStateOf<Restore?>(null) }
+    Panel("Nightly backup") {
+        Item(
+            b.at?.let { "Last backup ${time(it)}" } ?: "No backup yet", if (b.repo == null) "Kept on this phone only, the last 10 days" else "Kept on this phone and in ${b.repo}",
+            leading = { IconTile(R.drawable.ic_history, if (b.problem != null) Tone.BAD else if (b.at == null) Tone.WARN else Tone.GOOD) },
+        )
+        b.problem?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+        if (b.working != null) { Text(b.working); LinearProgressIndicator(Modifier.fillMaxWidth()); return@Panel }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FilledTonalButton(desk.backUpNow, Modifier.weight(1f)) { Text("Back up now") }
+            OutlinedButton({ choosing = !choosing }, Modifier.weight(1f)) { Text("Restore") }
+        }
+        if (b.repo == null) {
+            Hint("If this phone is lost, its copies are lost too. Add a second private repository, best in another GitHub account.")
+            TextButton({ placing = !placing }, Modifier.fillMaxWidth()) { Text("Add a backup repository") }
+        } else TextButton(desk.forgetBackupPlace, Modifier.fillMaxWidth()) { Text("Stop using ${b.repo}") }
+        if (placing && b.repo == null) {
+            var repo by remember { mutableStateOf("") }
+            var key by remember { mutableStateOf("") }
+            val name = Address.repoName(repo)
+            OutlinedButton({ context.openInBrowser(NEW_KEY_PAGE) }, Modifier.fillMaxWidth()) { Text("New key on GitHub") }
+            Field("Backup repository (account/name)", repo, { repo = it }, KeyboardType.Uri, error = "Enter it as account/name".takeIf { repo.isNotBlank() && name == null })
+            PasswordField("Key for the backup repository", key) { key = it }
+            Button({ desk.setBackupPlace(name!!, key.trim()) }, Modifier.fillMaxWidth(), enabled = name != null && key.isNotBlank()) { Text("Save and back up") }
+        }
+        if (choosing) {
+            Hint("Choose the day to go back to. Everything saved after it is undone.")
+            for (n in b.nights.take(10)) Item(time(n.at.toString()), "From ${b.repo}", leading = { IconTile(R.drawable.ic_storage, Tone.QUIET, 36.dp) }) { asking = Restore(time(n.at.toString())) { desk.restoreNight(n) } }
+            for (n in b.kept) Item(n, "From this phone", leading = { IconTile(R.drawable.ic_phone_android, Tone.QUIET, 36.dp) }) { asking = Restore(n) { desk.restoreKept(n) } }
+            OutlinedButton(desk.restoreFile, Modifier.fillMaxWidth()) { Text("Choose an exported file") }
+        }
+    }
+    asking?.let { r ->
+        var word by remember { mutableStateOf("") }
+        FormDialog("Restore ${r.name}?", "Restore now", word.trim().equals("RESTORE", ignoreCase = true), { asking = null }, { asking = null; choosing = false; r.start() }) {
+            Text("Customers, requests, invoices, payments and stock go back to that day for everyone. Users, phones and app settings stay as they are. Today's data is kept on this phone first.")
+            Field("Type RESTORE to confirm", word, { word = it })
+        }
     }
 }
 

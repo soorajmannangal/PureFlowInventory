@@ -29,6 +29,7 @@ fun RequestItem(s: Session, r: ServiceRequest, modifier: Modifier = Modifier, ca
         c?.name ?: "Unknown customer", "${s.db.product(r)}\n${r.details}".trim(), modifier, leading = { Avatar(c?.name ?: "?") },
         end = { if (c != null && calls) CallButton(c.phone) else Chevron() },
         chips = {
+            if (r.status == RequestStatus.PLACED) VisitChips(s.db.job(r.id))
             StatusChip(r)
             s.db.technicians[r.technicianId]?.let { Chip(it.name, Tone.QUIET, R.drawable.ic_person) }
             Chip(ago(r.requestDate), Tone.QUIET, R.drawable.ic_calendar_month)
@@ -96,6 +97,9 @@ fun RequestScreen(s: Session, id: String, go: (String) -> Unit, back: () -> Unit
                 })
             }
             val technician = s.db.technicians[r.technicianId]
+            VisitPanel(s, r)
+            PhotosPanel(s, r)
+            s.db.purifierOf(r)?.let { p -> Panel("Purifier") { PurifierItem(s, p) { go("purifier/${p.id}") } } }
             Panel("Progress") {
                 TimelineStep(R.drawable.ic_notes, Tone.WATER, "Requested", "${day(r.requestDate)}, entered by ${s.db.personName(r.createdBy, s.user)}")
                 if (technician != null) TimelineStep(R.drawable.ic_engineering, Tone.WATER, "Assigned to ${technician.name}", technician.phone)
@@ -129,7 +133,7 @@ fun RequestScreen(s: Session, id: String, go: (String) -> Unit, back: () -> Unit
 }
 
 @Composable
-fun NewRequestScreen(s: Session, customerId: String?, back: () -> Unit) {
+fun NewRequestScreen(s: Session, customerId: String?, purifierId: String?, back: () -> Unit) {
     val opId = remember { newId() }
     val customer = remember { CustomerForm().apply { phone = s.db.customers[customerId]?.phone ?: "" } }
     var brand by remember { mutableStateOf<Brand?>(null) }
@@ -138,13 +142,24 @@ fun NewRequestScreen(s: Session, customerId: String?, back: () -> Unit) {
     var warranty by remember { mutableStateOf(false) }
     var date by remember { mutableStateOf(LocalDate.now()) }
     var technician by remember { mutableStateOf<Technician?>(null) }
+    var purifier by remember { mutableStateOf<Purifier?>(null) }
+    var visitDate by remember { mutableStateOf<LocalDate?>(null) }
+    var visitTime by remember { mutableStateOf<String?>(null) }
+    val owned = customer.found(s.db)?.let { c -> s.db.purifiersOf(c.id).filter { it.active } }.orEmpty()
+    fun choose(p: Purifier?) {
+        purifier = p; brand = s.db.brands[p?.brandId]; model = s.db.models[p?.modelId]
+        if (p?.warrantyUntil != null) warranty = daysFromToday(p.warrantyUntil!!) >= 0
+    }
+    // A purifier belongs to one customer, so another number starts over. A customer's only one is chosen at once.
+    LaunchedEffect(owned.map { it.id }) { if (purifier !in owned) { if (purifier != null || brand == null) choose(owned.firstOrNull { it.id == purifierId } ?: owned.singleOrNull()) } }
     val missing = customer.missing(s.db) ?: if (brand == null) "Choose the brand" else if (model == null) "Choose the model" else null
     Page("New request", back, bottom = {
         SaveButton("Save request", s, missing) {
             val known = customer.found(s.db)
             s.save(
                 CreateRequest(opId, s.user.username, nowIso(), known?.id, if (known == null) customer.new() else null,
-                    brand!!.id, model!!.id, details, warranty, date.toString(), technician?.id),
+                    brand!!.id, model!!.id, details, warranty, date.toString(), technician?.id,
+                    purifier?.takeIf { it in owned }?.id, true, visitDate?.toString(), visitTime),
                 back,
             )
         }
@@ -152,8 +167,11 @@ fun NewRequestScreen(s: Session, customerId: String?, back: () -> Unit) {
         PageColumn(padding) {
             CustomerPanel(customer, s.db)
             Panel("Product and problem") {
-                Picker("Brand", s.db.brands.values.sortedBy { it.name }, brand, { it.name }) { brand = it; model = null }
-                Picker("Model", s.db.models.values.filter { it.brandId == brand?.id }.sortedBy { it.name }, model, { it.name }, brand != null) { model = it }
+                if (owned.isNotEmpty()) Picker("Purifier", owned + null, purifier, { if (it == null) "Another purifier" else s.db.labelOf(it) }) { choose(it) }
+                if (purifier == null) {
+                    Picker("Brand", s.db.brands.values.sortedBy { it.name }, brand, { it.name }) { brand = it; model = null }
+                    Picker("Model", s.db.models.values.filter { it.brandId == brand?.id }.sortedBy { it.name }, model, { it.name }, brand != null) { model = it }
+                }
                 Field("Problem", details, { details = it }, lines = 3)
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Text("Under warranty", Modifier.weight(1f))
@@ -163,6 +181,7 @@ fun NewRequestScreen(s: Session, customerId: String?, back: () -> Unit) {
             Panel("Visit") {
                 DateField("Requested", date, Modifier.fillMaxWidth()) { date = it }
                 if (s.can(Action.ASSIGN_REQUEST)) Picker("Technician (optional)", s.db.activeTechnicians(), technician, { it.name }) { technician = it }
+                VisitFields(visitDate, visitTime) { d, t -> visitDate = d; visitTime = t }
             }
         }
     }

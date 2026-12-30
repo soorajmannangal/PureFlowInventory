@@ -154,7 +154,8 @@ data class UpdateJob(
         val before = db.job(requestId)
         if (before.at == at && before.by == by) return emptyMap()
         rule(user.canUpdateJob(openRequest(db, requestId))) { "Your role does not allow this" }
-        return mapOf(Folders.jobs.write(before.copy(date = date, time = time.takeIf { date != null }, status = status, note = note.trim(), by = by, at = at)))
+        return mapOf(Folders.jobs.write(before.copy(date = date, time = time.takeIf { date != null }, status = status, note = note.trim(), by = by, at = at,
+            notHomeAt = before.notHomeAt + listOfNotNull(at.takeIf { status == JobStatus.NOT_HOME && before.status != JobStatus.NOT_HOME }))))
     }
 }
 
@@ -211,5 +212,18 @@ data class MoveStock(override val id: String, override val by: String, override 
             Folders.movements.write(Movement("$id-out", partId, -n, why, by, at, technicianId = from)),
             Folders.movements.write(Movement("$id-in", partId, n, why, by, at, technicianId = to)),
         )
+    }
+}
+
+/** What the shop wants to sell in a month. Zero means no target. */
+@Serializable data class Target(val monthlyPaise: Long = 0)
+
+@Serializable @SerialName("save-target")
+data class SaveTarget(override val id: String, override val by: String, override val at: String, val target: Target) : Op() {
+    override val summary get() = "Change sales target"
+    override fun run(db: Db, user: User): Map<String, String> {
+        user.need(Action.SEE_REPORTS)
+        rule(target.monthlyPaise >= 0) { "Amounts cannot be below zero" }
+        return mapOf(Folders.TARGET to PrettyJson.encodeToString(Target.serializer(), target) + "\n")
     }
 }

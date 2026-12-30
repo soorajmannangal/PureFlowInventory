@@ -31,7 +31,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /** Sizes that stay readable while keeping every phone's sync small. */
-enum class PictureSize(val side: Int, val bytes: Int, val square: Boolean) { PHOTO(360, 40_000, true), ID_CARD(1100, 120_000, false) }
+enum class PictureSize(val side: Int, val bytes: Int, val square: Boolean) { PHOTO(360, 40_000, true), ID_CARD(1100, 120_000, false), JOB(1000, 90_000, false), LOGO(400, 40_000, false) }
 
 /** Reads a picture the right way up, shrinks it and returns it as a base64 JPEG. */
 private fun Context.readPicture(uri: Uri, size: PictureSize): String {

@@ -18,8 +18,8 @@ android {
         minSdk = 26
         targetSdk = 37
         // Raise both for every release; tools/release.sh publishes it.
-        versionCode = 13
-        versionName = "2.7.3"
+        versionCode = 14
+        versionName = "2.8.0"
     }
     if (signing.isNotEmpty()) {
         signingConfigs.create("release") {
@@ -42,6 +42,7 @@ android {
         unitTests.isIncludeAndroidResources = true
         unitTests.all { test ->
             test.maxHeapSize = "2g"
+            test.maxParallelForks = 3
             providers.gradleProperty("robolectricRepo").orNull?.let { test.systemProperty("robolectric.dependency.repo.url", it) }
         }
     }
@@ -61,6 +62,7 @@ dependencies {
     implementation("androidx.work:work-runtime-ktx:2.12.0")
     implementation("com.google.android.gms:play-services-code-scanner:16.1.0")
 
+    implementation("androidx.biometric:biometric:1.4.0")
     implementation("com.google.zxing:core:3.5.3")
 
     testImplementation(kotlin("test-junit"))

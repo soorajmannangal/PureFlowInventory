@@ -60,7 +60,7 @@ fun Tone.strong(): Color = if (isSystemInDarkTheme()) when (this) {
 
 @Composable
 fun Ic(@DrawableRes id: Int, size: Dp = 24.dp, tint: Color = LocalContentColor.current, label: String? = null) =
-    Icon(painterResource(id), label, Modifier.size(size), tint)
+    Icon(painterResource(id), label?.let { tr(it) }, Modifier.size(size), tint)
 
 @Composable
 fun Chip(text: String, tone: Tone, @DrawableRes icon: Int? = null) = Row(
