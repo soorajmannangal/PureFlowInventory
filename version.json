@@ -1,7 +1,7 @@
 {
-  "versionCode": 15,
-  "versionName": "2.8.1",
-  "file": "pureflow-2.8.1.apk",
-  "sha256": "f0edbbc83a9984ae664889472d78802c6807d6d5d245c1f652ffe5d9adc68e58",
-  "notes": "Improvements to the Users page"
+  "versionCode": 16,
+  "versionName": "2.8.2",
+  "file": "pureflow-2.8.2.apk",
+  "sha256": "aa63246c52582871963be2f9c45b8c3495cb801b8b866c6a26a69bc97b230aca",
+  "notes": "Small improvements"
 }
