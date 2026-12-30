@@ -1,7 +1,7 @@
 {
-  "versionCode": 10,
-  "versionName": "2.7.0",
-  "file": "pureflow-2.7.0.apk",
-  "sha256": "70b19c24f8649e04a83ed7c52480e58c345d2cd75b7d424b2d29d777c98e6d2b",
-  "notes": "Gets phones ready for the new data storage"
+  "versionCode": 11,
+  "versionName": "2.7.1",
+  "file": "pureflow-2.7.1.apk",
+  "sha256": "74b7177c144542b061533cf4720718d36837f05cef9b7b464e359627707d9883",
+  "notes": "ID cards are easier to add and open, and GitHub's key page opens in the browser"
 }
