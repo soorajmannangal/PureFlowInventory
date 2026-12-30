@@ -37,10 +37,10 @@ class ScreensTest {
     private var updateTaps = 0
     private var shareTaps = 0
     private var lastError: String? = null
-    private val health = Health(
+    private var health by mutableStateOf<Health?>(Health(
         listOf(Save(Instant.now(), "kiran", "Create invoice"), Save(Instant.now().minusSeconds(90_000), "sooraj", "Adjust stock"), Save(Instant.now(), "dev", "Reset password")),
         Usage(4_800, 5_000, 2_048), Release(6, "2.4.0", "x.apk", ""),
-    )
+    ))
     private var desk by mutableStateOf(StorageDesk())
 
     /** Stands in for the camera and gallery: every request is answered with [picture] at once. */
@@ -434,10 +434,60 @@ class ScreensTest {
     @Test fun `admin sees app health, not sales`() {
         apply(CheckIn("d", "kiran", at, Device("d1", "kiran", "2.3.0", 5, "Pixel 8", "16", at, 1_400, listOf(Crash(at, "2.3.0", "NullPointerException\nHomeKt.Hero:12")))))
         show("dev"); shot("home-admin")
-        rule.onNodeWithText("Sales today").assertDoesNotExist(); rule.onNodeWithText("App health").assertExists()
+        rule.onNodeWithText("Sales today").assertDoesNotExist(); rule.onNodeWithText("₹", substring = true).assertDoesNotExist(); rule.onNodeWithText("App health").assertExists()
+        rule.onNodeWithText("2 things need a look").assertExists() // the crash, and the phone on an old version
         rule.onNodeWithText("Who uses PureFlow").performScrollTo(); shot("home-admin-lower")
         tap("Users"); rule.onNodeWithText("Dev Admin (you)").performScrollTo().assertExists(); shot("users-admin")
         tap("Activity"); shot("activity"); tap("Home"); tap("Phones"); shot("phones"); rule.onNodeWithText("1 crash").assertExists()
+    }
+
+    /** A shop in use: five people, four phones and two weeks of saves. */
+    private fun busyShop() {
+        for ((login, name) in listOf("arjun" to "Arjun Das", "latha" to "Latha Menon")) apply(SaveUser(login, "dev", at, User(login, name, Role.OWNER), true))
+        drawPicture(600, 600, 0xFFB9D8E8.toInt())
+        apply(SavePhoto("ph", "dev", at, "dev", android.util.Base64.encodeToString(picture.readBytes(), android.util.Base64.NO_WRAP)))
+        apply(SaveProfile("pr", "dev", at, Profile("dev", "9847000123", "Calicut")))
+        val yesterday = "${Instant.now().minusSeconds(86_400)}"
+        for ((i, d) in listOf(
+            Device("d1", "kiran", "2.4.0", 6, "Pixel 8", "16", at, 1_400), Device("d2", "meera", "2.4.0", 6, "Vivo V2348", "15", at, 1_900),
+            Device("d3", "sooraj", "2.3.0", 5, "Samsung S24", "16", yesterday, 1_100), Device("d4", "dev", "2.4.0", 6, "Pixel 9", "16", at, 900),
+        ).withIndex()) apply(CheckIn("ci$i", d.username, at, d))
+        val midnight = today.atStartOfDay(java.time.ZoneId.systemDefault()).toInstant()
+        val who = listOf("kiran", "meera", "kiran", "sooraj", "arjun"); val what = listOf("Create invoice", "New service request for Asha Nair", "Adjust stock", "New sale inquiry", "Receive payment")
+        val saves = (0L..13L).flatMap { d -> (0 until ((d * 7 + 5) % 11).toInt()).map { n -> Save(minOf(midnight.minusSeconds(d * 86_400).plusSeconds(3_600L * (8 + (n * 3 + d) % 13)), Instant.now().minusSeconds(60L * (n + 1))), who[(n + d.toInt()) % 5], what[n % 5], "dev".takeIf { n == 3 }) } }
+        health = Health(saves, Usage(4_800, 5_000, 2_048), Release(6, "2.4.0", "x.apk", ""))
+    }
+
+    @Test @org.robolectric.annotation.Config(qualifiers = "w400dp-h3450dp-xhdpi") fun `the admin's front page shows everything on one page`() {
+        busyShop(); show("dev"); shot("admin-front")
+        for (part in listOf("1 thing needs a look", "App health", "3 of 4", "Who uses PureFlow", "Saves per day", "Latest", "What PureFlow holds", "About you", "9847000123", "Your tools")) rule.onNodeWithText(part).assertExists()
+        rule.onNodeWithText("₹", substring = true).assertDoesNotExist()
+        val d = today.minusDays(1); val n = health!!.saves.count { it.at.atZone(java.time.ZoneId.systemDefault()).toLocalDate() == d }
+        rule.onNodeWithContentDescription("${d.format(java.time.format.DateTimeFormatter.ofPattern("d MMM", java.util.Locale.ENGLISH))}: ${if (n == 1) "1 save" else "$n saves"}").performClick(); rule.onNodeWithText("Yesterday, by", substring = true).assertExists()
+        tap("Data storage"); rule.onNodeWithText("App health").assertDoesNotExist()
+    }
+
+    @Test @org.robolectric.annotation.Config(qualifiers = "w400dp-h3450dp-night-xhdpi") fun `the admin's front page in the dark`() { busyShop(); show("dev"); shot("admin-front-dark") }
+
+    @Test @org.robolectric.annotation.Config(qualifiers = "w320dp-h4600dp-xhdpi", fontScale = 1.3f) fun `the admin's front page on a small phone with large text`() { busyShop(); show("dev"); shot("admin-front-small") }
+
+    @Test fun `the admin's front page claims nothing before GitHub has answered`() {
+        health = null; show("dev"); shot("admin-front-loading")
+        rule.onNodeWithText("Checking the app").assertExists(); rule.onNodeWithText("Everything is running well").assertDoesNotExist()
+        rule.onNodeWithText("Your tools").performScrollTo(); shot("admin-front-scrolled"); rule.onAllNodesWithText("Dev Admin").assertCountEquals(2)
+    }
+
+    @Test fun `the admin's front page when all is well, and when the phone is offline`() {
+        busyShop(); db.devices.values.first { it.id == "d3" }.let { apply(CheckIn("new", it.username, at, it.copy(version = "2.4.0", versionCode = 6))) }
+        var offline by mutableStateOf(false)
+        rule.setContent { PureFlowTheme { MainScreen(session("dev", offline = offline), remember { SnackbarHostState() }) } }
+        rule.onNodeWithText("Everything is running well").assertExists(); shot("admin-front-well")
+        offline = true; rule.waitForIdle(); rule.onNodeWithText("1 thing needs a look").assertExists(); rule.onNodeWithText("Down").assertExists()
+    }
+
+    @Test fun `only the engineering admin gets the profile front page`() {
+        var viewer by mutableStateOf("sooraj"); show({ viewer })
+        for (u in listOf("sooraj", "meera", "kiran")) { viewer = u; rule.waitForIdle(); for (hidden in listOf("App health", "Who uses PureFlow", "Your tools")) rule.onNodeWithText(hidden).assertDoesNotExist() }
     }
 
     @Test fun `admin resets the test data to zero`() {

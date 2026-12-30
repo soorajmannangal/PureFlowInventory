@@ -14,19 +14,17 @@ import com.pureflow.app.R
 import com.pureflow.core.*
 import java.time.LocalDate
 import java.time.ZoneId
-import java.time.format.DateTimeFormatter
 import java.util.Locale
 
-private val shortDay = DateTimeFormatter.ofPattern("d MMM", Locale.ENGLISH)
-private const val DAYS = 14L
+internal const val DAYS = 14L
 
-private fun Save.day(): LocalDate = at.atZone(ZoneId.systemDefault()).toLocalDate()
-private fun localDay(isoInstant: String): LocalDate = java.time.Instant.parse(isoInstant).atZone(ZoneId.systemDefault()).toLocalDate()
+internal fun Save.day(): LocalDate = at.atZone(ZoneId.systemDefault()).toLocalDate()
+internal fun localDay(isoInstant: String): LocalDate = java.time.Instant.parse(isoInstant).atZone(ZoneId.systemDefault()).toLocalDate()
 
 /** Saves people made, without phone reports and messages. */
-private fun Health.work(): List<Save> = saves.filter { it.isWork }
-private fun seconds(ms: Long) = String.format(Locale.ENGLISH, "%.1f seconds", ms / 1000.0)
-private fun Db.recentCrashes(): List<Pair<Device, Crash>> {
+internal fun Health.work(): List<Save> = saves.filter { it.isWork }
+internal fun seconds(ms: Long) = String.format(Locale.ENGLISH, "%.1f seconds", ms / 1000.0)
+internal fun Db.recentCrashes(): List<Pair<Device, Crash>> {
     val since = LocalDate.now().minusDays(6)
     return devices.values.flatMap { d -> d.crashes.map { d to it } }.filter { localDay(it.second.at) >= since }.sortedByDescending { it.second.at }
 }
@@ -36,68 +34,14 @@ private fun NotAdmin(back: () -> Unit) = Page("Not available", back) { padding -
 
 /** Loads the history from GitHub when the page opens, and again after every new save. */
 @Composable
-private fun health(s: Session): Health? {
+internal fun health(s: Session): Health? {
     LaunchedEffect(s.db) { s.loadHealth() }
     return s.health
 }
 
 @Composable
-private fun Loading(s: Session) {
+internal fun Loading(s: Session) {
     if (s.sync.offline) Hint("Connect to the internet to see this.") else LinearProgressIndicator(Modifier.fillMaxWidth())
-}
-
-@Composable
-private fun CheckRow(icon: Int, title: String, detail: String, good: Boolean, state: String, onClick: (() -> Unit)? = null) = Item(
-    title, detail, leading = { IconTile(icon, if (good) Tone.GOOD else Tone.BAD, 40.dp) },
-    end = { if (good) Chip(state, Tone.GOOD, R.drawable.ic_check_circle) else Chip(state, Tone.BAD, R.drawable.ic_warning) }, onClick = onClick,
-)
-
-@Composable
-fun AdminHome(s: Session, go: (String) -> Unit) {
-    val today = LocalDate.now()
-    val h = health(s)
-    val work = remember(h) { h?.work() }
-    val phones = s.db.devices.values
-    val crashes = s.db.recentCrashes()
-    val activeToday = (phones.filter { localDay(it.lastSeen) == today }.map { it.username } + work.orEmpty().filter { it.day() == today }.map { it.doneBy }).filter { it in s.db.users }.toSet().size
-    HomePage(s, go, listOf("People active today" to "$activeToday", "Saves today" to (work?.count { it.day() == today }?.toString() ?: "…"))) {
-        QuickGrid(go, listOf(
-            Shortcut("Users", R.drawable.ic_groups, "users"), Shortcut("Activity", R.drawable.ic_history, "activity"), Shortcut("Phones", R.drawable.ic_phone_android, "phones"),
-        ))
-        Panel("App health") {
-            CheckRow(R.drawable.ic_cloud_done, "GitHub connection", s.sync.syncMs?.let { "Last sync took ${seconds(it)}" } ?: "No sync yet", !s.sync.offline && s.sync.accessProblem == null, if (s.sync.offline || s.sync.accessProblem != null) "Down" else "Working")
-            CheckRow(R.drawable.ic_bug_report, "Crashes", "Last 7 days, all phones", crashes.isEmpty(), if (crashes.isEmpty()) "None" else "${crashes.size}") { go("phones") }
-            val newest = h?.latest?.versionCode
-            val old = if (newest == null) 0 else phones.count { it.versionCode < newest }
-            CheckRow(R.drawable.ic_system_update, "Phones up to date", h?.latest?.let { "Newest version is ${it.versionName}" } ?: "", old == 0, if (old == 0) "All" else "$old behind") { go("phones") }
-            CheckRow(R.drawable.ic_storage, "Data files", "${s.db.files.size} files" + (h?.let { ", ${DataVolume.size(it.usage.sizeKb * 1024L)} on GitHub" } ?: ""), s.db.unreadable.isEmpty(), if (s.db.unreadable.isEmpty()) "Healthy" else "${s.db.unreadable.size} damaged") { go("volume") }
-            if (h != null) {
-                val share = h.usage.left.toFloat() / h.usage.limit
-                CheckRow(R.drawable.ic_speed, "GitHub requests left", "${"%,d".format(Locale.ENGLISH, h.usage.left)} of ${"%,d".format(Locale.ENGLISH, h.usage.limit)} this hour", share > 0.2f, if (share > 0.2f) "Plenty" else "Low")
-            }
-        }
-        Panel("Saves per day", action = "Activity", onAction = { go("activity") }) {
-            if (work == null) Loading(s) else ColumnChart(remember(work, today) {
-                val perDay = work.groupingBy { it.day() }.eachCount()
-                (DAYS - 1 downTo 0).map { today.minusDays(it) }.map { d ->
-                    val n = perDay[d] ?: 0
-                    ChartColumn(d.format(shortDay), n.toLong(), "${d.format(shortDay)}: " + if (n == 1) "1 save" else "$n saves")
-                }
-            }, empty = "No saves in the last $DAYS days.")
-        }
-        Panel("Who uses PureFlow") {
-            Hint("Saves in the last $DAYS days")
-            val counts = work.orEmpty().groupingBy { it.doneBy }.eachCount()
-            val people = s.db.users.values.filter { it.active }.sortedByDescending { counts[it.username] ?: 0 }
-            val most = maxOf(counts.values.maxOrNull() ?: 0, 1)
-            for (u in people.take(6)) Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Item(u.name, u.title + lastSeen(s.db, u.username)?.let { ", last used ${ago(it.toString()).lowercase()}" }.orEmpty(), leading = { Avatar(u.name, 40.dp, s.db.profile(u.username).photo) }, end = {
-                    Text("${counts[u.username] ?: 0}", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                }) { go("user/${u.username}") }
-                Meter((counts[u.username] ?: 0) / most.toFloat())
-            }
-        }
-    }
 }
 
 /** The last day one of this person's phones reported, or null if none has. */
