@@ -69,60 +69,6 @@ fun QuickGrid(go: (String) -> Unit, shortcuts: List<Shortcut>) {
 private fun Db.openRequests() = requests.values.filter { it.status == RequestStatus.PLACED }.sortedBy { it.requestDate + it.id }
 
 @Composable
-private fun OwnerHome(s: Session, go: (String) -> Unit) {
-    val today = LocalDate.now()
-    val open = remember(s.db) { s.db.openRequests() }
-    val low = remember(s.db) { s.db.lowStock() }
-    HomePage(s, go, listOf(
-        "Sales today" to rupees(remember(s.db, today) { s.db.invoicesBetween(today, today).salesPaise() }),
-        "This month" to rupees(remember(s.db, today) { s.db.invoicesBetween(today.withDayOfMonth(1), today).salesPaise() }),
-    )) {
-        QuickGrid(go, listOf(
-            Shortcut("Staff", R.drawable.ic_groups, "users"), Shortcut("Reports", R.drawable.ic_bar_chart, "reports"), Shortcut("Customers", R.drawable.ic_person, "customers"),
-            Shortcut("New request", R.drawable.ic_build, "request/new"), Shortcut("New invoice", R.drawable.ic_receipt_long, "invoice/new"), Shortcut("Team", R.drawable.ic_insights, "team"),
-        ))
-        GettingStarted(s, go)
-        Panel("Sales, last 7 days", action = "Reports", onAction = { go("reports") }) {
-            ColumnChart(remember(s.db, today) { s.db.salesBars(today.minusDays(6), today).toColumns() })
-        }
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            Stat("${open.size}", "Open requests", R.drawable.ic_build, Tone.WATER, Modifier.weight(1f)) { go("requests") }
-            Stat("${s.db.inquiries.values.count { it.status == InquiryStatus.OPEN }}", "Open inquiries", R.drawable.ic_storefront, Tone.GOOD, Modifier.weight(1f)) { go("inquiries") }
-        }
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            Stat("${remember(s.db, today) { s.db.servicesOverdue(today).size }}", "Overdue services", R.drawable.ic_event_repeat, Tone.VIOLET, Modifier.weight(1f)) { go("due") }
-            Stat("${low.size}", "Low stock", R.drawable.ic_inventory_2, Tone.BAD, Modifier.weight(1f)) { go("stock") }
-        }
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            Stat(rupees(remember(s.db) { s.db.unpaid().sumOf(s.db::duePaise) }), "To collect", R.drawable.ic_currency_rupee, Tone.WARN, Modifier.weight(1f)) { go("payments") }
-            Stat("${remember(s.db, today) { s.db.amcsToRenew(today).size }}", "AMC to renew", R.drawable.ic_verified_user, Tone.GOOD, Modifier.weight(1f)) { go("amcs") }
-        }
-        TodayPlan(s, go)
-        Panel("Team this week", action = "See all", onAction = { go("team") }) {
-            val team = remember(s.db, s.user, today) { s.db.team(s.user).map { it to s.db.performance(it, today.minusDays(6), today) } }
-            if (team.isEmpty()) {
-                Hint("Add your accountant and technicians, then send them their setup code.")
-                FilledTonalButton({ go("users") }, Modifier.fillMaxWidth()) { Text("Add staff") }
-            }
-            for ((u, p) in team.take(5)) Item(
-                u.name, if (u.role == Role.TECHNICIAN) "${p.jobs.size} done, ${p.open.size} open" else "${p.entered} records entered",
-                leading = { Avatar(u.name, 44.dp, if (u.technicianId != null) s.db.technicianPhoto(u.technicianId!!) else s.db.profile(u.username).photo) }, end = { Chevron() },
-            ) { go("team/${u.username}") }
-        }
-        LowStock(s, low, go)
-    }
-}
-
-/** The owner's own home page, for the engineering admin to try. */
-@Composable
-fun OwnerHomeScreen(s: Session, go: (String) -> Unit, back: () -> Unit) {
-    if (!s.can(Action.RUN_APP)) return Page("Not available", back) { padding -> PageColumn(padding) { Hint("This page is only for the engineering admin.") } }
-    Page("Owner's home page", back, "Everything here works and saves under your name") { padding ->
-        Box(Modifier.padding(padding).consumeWindowInsets(WindowInsets.statusBars)) { OwnerHome(s, go) }
-    }
-}
-
-@Composable
 private fun AccountantHome(s: Session, go: (String) -> Unit) {
     val today = LocalDate.now()
     val open = remember(s.db) { s.db.openRequests() }
@@ -272,7 +218,7 @@ private class Step(val text: String, val done: Boolean, val route: String)
 
 /** What a new shop still has to fill in before requests and invoices can be made. Disappears when complete. */
 @Composable
-private fun GettingStarted(s: Session, go: (String) -> Unit) {
+fun GettingStarted(s: Session, go: (String) -> Unit) {
     val steps = listOfNotNull(
         Step("Add your staff", s.db.users.size > 1, "users").takeIf { s.can(Action.MANAGE_USERS) },
         Step("Add your technicians", s.db.technicians.isNotEmpty(), "technicians"),
