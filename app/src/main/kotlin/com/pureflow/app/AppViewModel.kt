@@ -76,6 +76,9 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     var busy by mutableStateOf(false); private set
 
     var update by mutableStateOf<UpdateState?>(null); private set
+
+    /** How the last check or update went. Shown next to the button that was tapped. */
+    var updateNote by mutableStateOf<String?>(null); private set
     val version: String = app.packageManager.getPackageInfo(app.packageName, 0).versionName ?: ""
     private val updates = UpdateSource()
 
@@ -91,19 +94,20 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             if (found != null) watch(found)
             ready = true
         }
-        viewModelScope.launch { Installer.problems.collect { problem -> update = update?.copy(percent = null); say(problem) } }
+        viewModelScope.launch { Installer.problems.collect { problem -> update = update?.copy(percent = null); updateNote = problem } }
     }
 
     /** [asked] is true when the user tapped the button, and so expects an answer either way. */
     fun checkForUpdate(asked: Boolean = false) {
         if (update?.percent != null) return
+        if (asked) updateNote = "Checking for updates"
         viewModelScope.launch {
             try {
                 val release = withContext(Dispatchers.IO) { updates.newerThan(installedCode()) }
                 update = release?.let { UpdateState(it) }
-                if (asked) say(if (release == null) "You have the latest version" else "Version ${release.versionName} is available. Tap Install to update")
+                if (release != null) updateNote = null else if (asked) updateNote = "You have the latest version"
             } catch (e: IOException) {
-                if (asked) say("Could not check for updates. Check the internet connection")
+                if (asked) updateNote = "Could not check for updates. Check the internet connection"
             }
         }
     }
@@ -111,6 +115,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     fun installUpdate() {
         var release = update?.takeIf { it.percent == null }?.release ?: return
         update = UpdateState(release, 0)
+        updateNote = null
         viewModelScope.launch {
             try {
                 withContext(Dispatchers.IO) {
@@ -123,7 +128,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 }
             } catch (e: IOException) {
                 update = UpdateState(release)
-                say("The update stopped. Check the internet connection, then tap Update again")
+                updateNote = "The update stopped. Check the internet connection, then tap Update again"
             }
         }
     }

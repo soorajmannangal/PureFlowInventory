@@ -344,6 +344,8 @@ object Malayalam {
         add("Check for updates", "അപ്ഡേറ്റ് ഉണ്ടോ എന്ന് നോക്കുക")
         add("You have version {}", "നിങ്ങളുടെ പതിപ്പ് {}")
         add("You have the latest version", "ഏറ്റവും പുതിയ പതിപ്പാണ്")
+        add("Checking for updates", "അപ്ഡേറ്റ് ഉണ്ടോ എന്ന് നോക്കുന്നു")
+        add("Could not check for updates. Check the internet connection", "അപ്ഡേറ്റ് നോക്കാൻ കഴിഞ്ഞില്ല. ഇന്റർനെറ്റ് കണക്ഷൻ പരിശോധിക്കുക")
         add("Update", "അപ്ഡേറ്റ് ചെയ്യുക")
         add("PureFlow {} is ready", "PureFlow {} തയ്യാറാണ്")
         add("The app closes while it updates. Open it again afterwards.", "അപ്ഡേറ്റ് ചെയ്യുമ്പോൾ ആപ്പ് അടയും. പിന്നീട് വീണ്ടും തുറക്കുക.")

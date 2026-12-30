@@ -83,7 +83,7 @@ class MainActivity : FragmentActivity() {
                     vm.version, vm.update, ::installUpdate, { vm.checkForUpdate(asked = true) }, ::shareApp, vm::setupCode, vm.health, vm::loadHealth, vm::saveQuietly, ::allowNotifications,
                     storage = StorageDesk(vm.repo, vm.moving, vm.moveProblem, vm.oldPlace, vm::checkOldPlace, vm::moveData, ::exportBackup,
                         vm.backup, vm::loadBackups, vm::backUpNow, vm::setBackupPlace, vm::forgetBackupPlace, vm::restoreKept, vm::restoreNight, { pickBackup.launch(arrayOf("application/zip", "application/octet-stream")) }, vm.volume, vm::loadVolume),
-                    phone = PhoneDesk(vm.language, vm::chooseLanguage, if (canLock) vm.lockOn else null, ::turnLock, vm::photo, vm::addPhoto)),
+                    phone = PhoneDesk(vm.language, vm::chooseLanguage, if (canLock) vm.lockOn else null, ::turnLock, vm::photo, vm::addPhoto), updateNote = vm.updateNote),
                 snackbar, openPage = openPage, onPageOpened = { openPage = null },
             )
         }

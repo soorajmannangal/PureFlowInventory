@@ -144,13 +144,20 @@ fun SyncBanner(s: Session) {
 
 @Composable
 fun UpdateCard(s: Session) {
+    if (s.update != null) Panel { UpdateSteps(s) }
+}
+
+/** The offer, the download and what went wrong, all in one place. */
+@Composable
+fun UpdateSteps(s: Session) {
     val u = s.update ?: return
-    Panel {
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Item("PureFlow ${u.release.versionName} is ready", u.release.notes, leading = { IconTile(R.drawable.ic_system_update, Tone.GOOD) })
         val percent = u.percent
         if (percent == null) {
             Hint("The app closes while it updates. Open it again afterwards.")
             Button(s.installUpdate, Modifier.fillMaxWidth()) { Text("Update") }
+            s.updateNote?.let { Text(it, color = MaterialTheme.colorScheme.error) }
         } else {
             Text(if (percent < 100) "Downloading, $percent%" else "Installing")
             LinearProgressIndicator({ percent / 100f }, Modifier.fillMaxWidth())

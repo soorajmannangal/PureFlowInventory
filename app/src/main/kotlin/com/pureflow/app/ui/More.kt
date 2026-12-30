@@ -3,6 +3,8 @@ package com.pureflow.app.ui
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -21,21 +23,21 @@ enum class ListKind(val title: String, val one: String, val about: String, @Draw
     SUPPLIERS("Suppliers", "supplier", "Where you buy parts", R.drawable.ic_storefront),
 }
 
-private class Entry(@DrawableRes val icon: Int, val title: String, val detail: String, val onClick: () -> Unit)
+private class Entry(@DrawableRes val icon: Int, val title: String, val detail: String, val instead: (@Composable () -> Unit)? = null, val onClick: () -> Unit)
 
 @Composable
 fun MoreScreen(s: Session, go: (String) -> Unit) {
+    var asked by remember { mutableStateOf(false) }
     var leaving by remember { mutableStateOf(false) }
     @Composable
     fun group(title: String, vararg entries: Entry?) {
         val shown = entries.filterNotNull()
         if (shown.isNotEmpty()) Panel(title) {
-            for (e in shown) Item(e.title, e.detail, leading = { IconTile(e.icon, size = 40.dp) }, end = { Chevron() }, onClick = e.onClick)
+            for (e in shown) if (e.instead != null) e.instead() else Item(e.title, e.detail, leading = { IconTile(e.icon, size = 40.dp) }, end = { Chevron() }, onClick = e.onClick)
         }
     }
     Page("More") { padding ->
         PageColumn(padding) {
-            if (s.update != null) UpdateCard(s)
             Panel {
                 val mine = s.db.profile(s.user.username)
                 Item(s.user.name, "Your profile, photo and ID card", leading = { Avatar(s.user.name, 60.dp, mine.photo) }, end = { Chevron() }, chips = {
@@ -82,9 +84,16 @@ fun MoreScreen(s: Session, go: (String) -> Unit) {
                 Entry(R.drawable.ic_notes, "Language / ഭാഷ", (s.phone.lang ?: Lang.ENGLISH).label) { s.phone.setLang(if (s.phone.lang == Lang.MALAYALAM) Lang.ENGLISH else Lang.MALAYALAM) },
                 s.phone.locked?.let { on -> Entry(R.drawable.ic_lock, "Fingerprint lock", if (on) "On. Tap to turn it off" else "Off. Tap to turn it on") { s.phone.setLock(!on) } },
                 Entry(R.drawable.ic_lock_reset, "Change password", "") { go("password") },
-                Entry(R.drawable.ic_share, "Share the app", "Send PureFlow to another phone", s.shareApp),
-                if (s.update == null) Entry(R.drawable.ic_system_update, "Check for updates", "You have version ${s.version}", s.checkForUpdate)
-                else Entry(R.drawable.ic_system_update, "Install version ${s.update.release.versionName}", "You have version ${s.version}", s.installUpdate),
+                Entry(R.drawable.ic_share, "Share the app", "Send PureFlow to another phone", onClick = s.shareApp),
+                Entry(
+                    R.drawable.ic_system_update, "Check for updates", s.updateNote ?: "You have version ${s.version}",
+                    // The update takes the place of the line that was tapped, so people see what is happening.
+                    if (s.update == null) null else { ->
+                        val view = remember { BringIntoViewRequester() }
+                        LaunchedEffect(Unit) { if (asked) view.bringIntoView() }
+                        Box(Modifier.bringIntoViewRequester(view)) { UpdateSteps(s) }
+                    },
+                ) { asked = true; s.checkForUpdate() },
                 Entry(R.drawable.ic_logout, "Sign out", "") { leaving = true },
             )
         }

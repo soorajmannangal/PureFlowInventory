@@ -91,10 +91,10 @@ class ScreensTest {
 
     private fun apply(op: Op) { db = db.with(op.apply(db)) }
 
-    private fun session(username: String, pending: List<Op> = emptyList(), offline: Boolean = false, update: UpdateState? = null) =
+    private fun session(username: String, pending: List<Op> = emptyList(), offline: Boolean = false, update: UpdateState? = null, note: String? = null, check: () -> Unit = {}) =
         Session(SyncState(db, true, pending, emptyList(), offline = offline), db.users.getValue(username), false,
                     { op, done -> try { apply(op); lastError = null; done() } catch (e: RuleException) { lastError = e.message } },
-                    {}, {}, {}, { _, _, _ -> }, "2.0.0", update, { updateTaps++ }, {}, { shareTaps++ }, { u, key -> "PF1.${u.username}.$key" }, health, {}, { op -> apply(op) }, {}, storage = desk)
+                    {}, {}, {}, { _, _, _ -> }, "2.0.0", update, { updateTaps++ }, check, { shareTaps++ }, { u, key -> "PF1.${u.username}.$key" }, health, {}, { op -> apply(op) }, {}, storage = desk, updateNote = note)
 
     private fun show(username: String, start: String = "home", pending: List<Op> = emptyList(), offline: Boolean = false, update: UpdateState? = null) =
         show({ username }, start, pending, offline, update)
@@ -205,6 +205,20 @@ class ScreensTest {
     @Test fun `update is offered on the home screen`() {
         show("kiran", update = UpdateState(Release(2, "2.0.1", "x.apk", "", "Faster invoices")))
         shot("update"); tap("Update"); assertEquals(1, updateTaps)
+    }
+
+    @Test fun `on the More page the update shows where it was asked for`() {
+        var update by mutableStateOf<UpdateState?>(null); var note by mutableStateOf<String?>(null); val new = Release(2, "2.0.1", "x.apk", "", "Faster invoices")
+        rule.setContent { PureFlowTheme { CompositionLocalProvider(LocalInlineDialogs provides true) {
+            MoreScreen(session("dev", update = update, note = note, check = { update = UpdateState(new) })) {}
+        } } }
+        fun below(top: String, bottom: String) = assertTrue(rule.onNodeWithText(top).fetchSemanticsNode().positionInRoot.y < rule.onNodeWithText(bottom).fetchSemanticsNode().positionInRoot.y, "$top above $bottom")
+        note = "You have the latest version"; rule.waitForIdle(); rule.onNodeWithText("You have the latest version").performScrollTo(); shot("more-latest")
+        note = null; tap("Check for updates"); rule.onNodeWithText("Check for updates").assertDoesNotExist()
+        rule.onNodeWithText("Update").assertIsDisplayed(); below("Share the app", "PureFlow 2.0.1 is ready"); below("Update", "Sign out"); shot("more-update")
+        tap("Update"); assertEquals(1, updateTaps)
+        update = UpdateState(new, 40); rule.waitForIdle(); rule.onNodeWithText("Downloading, 40%").assertIsDisplayed(); below("Share the app", "Downloading, 40%"); shot("more-download")
+        update = UpdateState(new); note = "The update stopped"; rule.waitForIdle(); rule.onNodeWithText("The update stopped").assertExists()
     }
 
     @Test fun `offline notice`() {

@@ -68,6 +68,8 @@ class Session(
     val viewing: Boolean = false,
     val storage: StorageDesk = StorageDesk(),
     val phone: PhoneDesk = PhoneDesk(),
+    /** How the last check for updates, or the last update, went. */
+    val updateNote: String? = null,
 ) {
     val db get() = sync.db
     fun can(action: Action) = user.can(action)
