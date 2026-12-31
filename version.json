@@ -1,7 +1,7 @@
 {
-  "versionCode": 21,
-  "versionName": "2.8.7",
-  "file": "pureflow-2.8.7.apk",
-  "sha256": "934b2a3b17865c4a8d9e4d114296cae8522c311229ec852c1fc6a2e2991b0330",
-  "notes": "Owners have a new home page with tabs for today, sales, team and shop"
+  "versionCode": 22,
+  "versionName": "2.8.8",
+  "file": "pureflow-2.8.8.apk",
+  "sha256": "09f6a97a9dac866278dd60153fbfbf124e2404363e51787d7b951cccb360efed",
+  "notes": "Owners can open what needs a look, and close it once they have seen it"
 }
