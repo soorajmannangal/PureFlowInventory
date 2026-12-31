@@ -1,5 +1,7 @@
 package com.pureflow.app.ui
 
+import android.content.Context
+import android.content.SharedPreferences
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -8,10 +10,13 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
@@ -31,33 +36,60 @@ private val shortDay = DateTimeFormatter.ofPattern("d MMM", Locale.ENGLISH)
 private fun invoices(n: Int) = if (n == 1) "1 invoice" else "$n invoices"
 private fun jobs(n: Int) = if (n == 1) "1 job" else "$n jobs"
 
-/** Work in the shop that may be waiting. [counts] is false for what is only worth knowing. */
-private class ShopTile(val value: String, val title: String, val detail: String, val icon: Int, val waiting: Boolean, val route: String, val counts: Boolean = true)
+/**
+ * Work in the shop that may be waiting. [waiting] names what needs a look, each under a key that changes when
+ * it gets worse. [counts] is false for what is only worth knowing.
+ */
+private class ShopTile(val value: String, val title: String, val detail: String, val icon: Int, val waiting: Map<String, String>, val route: String, val counts: Boolean = true) {
+    val names get() = waiting.values.distinct().let { all -> all.take(3).joinToString() + if (all.size > 3) " and ${all.size - 3} more" else "" }
+}
 
 private fun shopToday(db: Db, today: LocalDate): List<ShopTile> {
+    fun customer(id: String) = db.customers[id]?.name ?: "Unknown customer"
     val open = db.requests.values.filter { it.status == RequestStatus.PLACED }
-    val unassigned = open.count { it.technicianId == null }
+    val unassigned = open.filter { it.technicianId == null }
     val inquiries = db.inquiries.values.count { it.status == InquiryStatus.OPEN }
-    val calls = db.inquiriesToCall(today).size
+    val calls = db.inquiriesToCall(today)
     val overdue = db.servicesOverdue(today)
-    val toBook = overdue.count { it.openRequest == null }
-    val low = db.lowStock().size
+    val toBook = overdue.filter { it.openRequest == null }
+    val low = db.lowStock()
     val amcs = db.amcsToRenew(today)
     val unpaid = db.unpaid()
     return listOf(
         ShopTile(
-            "${open.size}", "Open requests", when { open.isEmpty() -> "Nothing waiting"; unassigned == 0 -> "All have a technician"; unassigned == 1 -> "1 has no technician"; else -> "$unassigned have no technician" },
-            R.drawable.ic_build, unassigned > 0, "requests",
+            "${open.size}", "Open requests", when { open.isEmpty() -> "Nothing waiting"; unassigned.isEmpty() -> "All have a technician"; unassigned.size == 1 -> "1 has no technician"; else -> "${unassigned.size} have no technician" },
+            R.drawable.ic_build, unassigned.associate { it.id to customer(it.customerId) }, "requests",
         ),
-        ShopTile("$inquiries", "Open inquiries", if (calls == 0) "Nobody to call today" else "$calls to call today", R.drawable.ic_storefront, calls > 0, "inquiries"),
-        ShopTile("${overdue.size}", "Overdue services", if (overdue.isEmpty()) "Nothing overdue" else if (toBook == 0) "All have a request" else "$toBook not booked yet", R.drawable.ic_event_repeat, toBook > 0, "due"),
-        ShopTile("$low", "Low stock", if (low == 0) "Nothing running out" else "Parts running out", R.drawable.ic_inventory_2, low > 0, "stock"),
+        ShopTile("$inquiries", "Open inquiries", if (calls.isEmpty()) "Nobody to call today" else "${calls.size} to call today", R.drawable.ic_storefront, calls.associate { "${it.id} ${it.followUpDate}" to it.name }, "inquiries"),
+        ShopTile(
+            "${overdue.size}", "Overdue services", if (overdue.isEmpty()) "Nothing overdue" else if (toBook.isEmpty()) "All have a request" else "${toBook.size} not booked yet",
+            R.drawable.ic_event_repeat, toBook.associate { "${it.invoice.id} ${it.date}" to customer(it.invoice.customerId) }, "due",
+        ),
+        ShopTile(
+            "${low.size}", "Low stock", if (low.isEmpty()) "Nothing running out" else "Parts running out", R.drawable.ic_inventory_2,
+            buildMap { for (p in low) { val left = db.stock(p.id); val text = "${p.name} $left left"; put(p.id, text); if (left <= 0) put("${p.id} out", text) } }, "stock",
+        ),
         ShopTile(
             "${amcs.size}", "AMC to renew", amcs.firstOrNull()?.let { val end = LocalDate.parse(it.to); (if (end < today) "Ended " else "Ends ") + end.format(shortDay) } ?: "None ending soon",
-            R.drawable.ic_verified_user, amcs.isNotEmpty(), "amcs",
+            R.drawable.ic_verified_user, buildMap { for (a in amcs) { put(a.id, customer(a.customerId)); if (LocalDate.parse(a.to) < today) put("${a.id} ended", customer(a.customerId)) } }, "amcs",
         ),
-        ShopTile(rupees(unpaid.sumOf(db::duePaise)), "To collect", if (unpaid.isEmpty()) "Everything is paid" else "From ${invoices(unpaid.size)}", R.drawable.ic_currency_rupee, false, "payments", counts = false),
+        ShopTile(rupees(unpaid.sumOf(db::duePaise)), "To collect", if (unpaid.isEmpty()) "Everything is paid" else "From ${invoices(unpaid.size)}", R.drawable.ic_currency_rupee, emptyMap(), "payments", counts = false),
     )
+}
+
+/**
+ * What this person has looked at and closed, kept on this phone. A closed tile stays closed until something in it
+ * is new. What is no longer waiting is forgotten, so it counts again if it returns.
+ */
+private class Closed(private val prefs: SharedPreferences, private val username: String) {
+    private val keys = mutableStateMapOf<String, Set<String>>()
+    private fun name(t: ShopTile) = "closed $username ${t.title}"
+    private fun of(t: ShopTile) = keys[t.title] ?: prefs.getStringSet(name(t), null).orEmpty().toSet()
+    private fun set(t: ShopTile, value: Set<String>) { keys[t.title] = value; prefs.edit().putStringSet(name(t), value).apply() }
+    fun has(t: ShopTile) = t.waiting.isNotEmpty() && of(t).containsAll(t.waiting.keys)
+    fun close(t: ShopTile) = set(t, t.waiting.keys.toSet())
+    fun reopen(t: ShopTile) = set(t, emptySet())
+    fun forgetOld(tiles: List<ShopTile>) { for (t in tiles) of(t).let { old -> val now = old intersect t.waiting.keys; if (now.size < old.size) set(t, now) } }
 }
 
 /** An owner's home page: a profile of the owner and of the shop. */
@@ -66,18 +98,24 @@ fun OwnerHome(s: Session, go: (String) -> Unit) {
     val today = LocalDate.now()
     val tiles = remember(s.db, today) { shopToday(s.db, today) }
     val plan = remember(s.db, today) { s.db.plan(today) }
+    val context = LocalContext.current
+    val closed = remember(s.user.username) { Closed(context.getSharedPreferences("owner front", Context.MODE_PRIVATE), s.user.username) }
+    LaunchedEffect(tiles, closed) { closed.forgetOld(tiles) }
+    val waiting = tiles.filter { it.waiting.isNotEmpty() }
+    var looking by rememberSaveable { mutableStateOf(false) }
+    if (looking) NeedsALook(waiting, closed, go) { looking = false }
     FrontPage(
         s, go, "owner front", listOf("Today", "Sales", "Team", "Shop"),
-        FrontStatus(tiles.filter { it.counts }.map { it.title to if (it.waiting) Verdict.LATE else Verdict.GOOD }, "Your shop today", "Nothing is waiting"),
+        FrontStatus(tiles.filter { it.counts }.map { it.title to if (it.waiting.isEmpty() || closed.has(it)) Verdict.GOOD else Verdict.LATE }, "Your shop today", if (waiting.isEmpty()) "Nothing is waiting" else "Nothing new to look at"),
         listOf(
             FrontFigure(rupees(remember(s.db, today) { s.db.invoicesBetween(today, today).salesPaise() }), "Sales today", "invoices"),
             FrontFigure(rupees(remember(s.db, today) { s.db.invoicesBetween(today.withDayOfMonth(1), today).salesPaise() }), "This month", "reports"),
             FrontFigure("${plan.size}", "Visits today", "plan"),
         ),
-        showSaved = true,
+        showSaved = true, onStatus = { looking = true }.takeIf { waiting.isNotEmpty() },
     ) { tab ->
         when (tab) {
-            "Today" -> { GettingStarted(s, go); ShopToday(tiles, go); Visits(s, plan, go) }
+            "Today" -> { GettingStarted(s, go); ShopToday(tiles, closed, go); Visits(s, plan, go) }
             "Sales" -> { Sales(s, today, go); ToCollect(s, go) }
             "Team" -> TeamWeek(s, today, plan, go)
             "Shop" -> { Shortcuts(go); RunningLow(s, go); About(s, go) }
@@ -85,13 +123,28 @@ fun OwnerHome(s: Session, go: (String) -> Unit) {
     }
 }
 
+/** What the line under the name is about. Each part can be opened, or closed once it has been seen. */
 @Composable
-private fun ShopToday(tiles: List<ShopTile>, go: (String) -> Unit) = Section(
-    "Your shop today", tiles.filter { it.waiting }.joinToString { "${it.title} ${it.value}" }.ifEmpty { "Nothing is waiting" },
+private fun NeedsALook(waiting: List<ShopTile>, closed: Closed, go: (String) -> Unit, onDone: () -> Unit) = FormDialog("Needs a look", "Done", true, onDone, onDone, dismiss = null) {
+    val (seen, new) = waiting.partition(closed::has)
+    @Composable
+    fun part(t: ShopTile, action: String, tone: Tone, onAction: () -> Unit) = Item(
+        "${t.title}: ${t.detail.replaceFirstChar(Char::lowercase)}", t.names, leading = { IconTile(t.icon, tone, 40.dp) },
+        end = { TextButton(onAction, Modifier.semantics { contentDescription = "$action ${t.title}" }, contentPadding = PaddingValues(horizontal = 8.dp)) { Text(action) } },
+    ) { onDone(); go(t.route) }
+    if (new.isEmpty()) Hint("Nothing new to look at.") else Hint("Tap one to open it. Close it when you have seen it, and it comes back only if something new needs attention.")
+    for (t in new) part(t, "Close", Tone.WARN) { closed.close(t) }
+    if (seen.isNotEmpty()) Heading("Closed")
+    for (t in seen) part(t, "Show again", Tone.QUIET) { closed.reopen(t) }
+}
+
+@Composable
+private fun ShopToday(tiles: List<ShopTile>, closed: Closed, go: (String) -> Unit) = Section(
+    "Your shop today", tiles.filter { it.waiting.isNotEmpty() }.joinToString { "${it.title} ${it.value}" }.ifEmpty { "Nothing is waiting" },
 ) {
     for (pair in tiles.chunked(if (tight()) 1 else 2)) Row(Modifier.height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         for (t in pair) {
-            val tone = if (!t.counts) Tone.WATER else if (t.waiting) Tone.WARN else Tone.GOOD
+            val tone = if (!t.counts) Tone.WATER else if (t.waiting.isEmpty()) Tone.GOOD else if (closed.has(t)) Tone.QUIET else Tone.WARN
             Surface({ go(t.route) }, Modifier.weight(1f).fillMaxHeight(), shape = RoundedCornerShape(18.dp), color = tone.soft(), contentColor = MaterialTheme.colorScheme.onSurface) {
                 Column(Modifier.fillMaxSize().padding(12.dp, 10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {

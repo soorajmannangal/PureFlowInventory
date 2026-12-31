@@ -126,7 +126,9 @@ fun FrontPage(
     /** The first tab explains [status]. */
     tabs: List<String>, status: FrontStatus, figures: List<FrontFigure>,
     /** Shows a cloud beside the date while everything is saved online. */
-    showSaved: Boolean = false, content: @Composable ColumnScope.(tab: String) -> Unit,
+    showSaved: Boolean = false,
+    /** What a tap on the line under the name does, when it is not to show the first tab. */
+    onStatus: (() -> Unit)? = null, content: @Composable ColumnScope.(tab: String) -> Unit,
 ) {
     val context = LocalContext.current
     val front = remember { FrontMemory(context.getSharedPreferences(memory, Context.MODE_PRIVATE), tabs) }
@@ -142,7 +144,7 @@ fun FrontPage(
     CompositionLocalProvider(LocalFront provides front) {
         Box(Modifier.fillMaxSize().onConsumedWindowInsetsChanged { consumed = it }) {
             Column(Modifier.fillMaxSize().verticalScroll(scroll)) {
-                Identity(s, status, top, scroll, showSaved, go) { front.tab = tabs.first() }
+                Identity(s, status, top, scroll, showSaved, go) { if (onStatus != null) onStatus() else front.tab = tabs.first() }
                 Column(Modifier.padding(16.dp, 12.dp, 16.dp, 0.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Surface(shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.surfaceContainerLowest) {
                         Row(Modifier.height(IntrinsicSize.Min).padding(8.dp, 6.dp), verticalAlignment = Alignment.CenterVertically) {

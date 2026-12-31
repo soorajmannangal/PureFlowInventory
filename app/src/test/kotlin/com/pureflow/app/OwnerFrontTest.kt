@@ -94,7 +94,7 @@ class OwnerFrontTest {
             rule.onNodeWithText("4 things need a look").assertExists(); rule.onNodeWithText("Sales today").assertExists(); assertEquals(0f, scrolls, "$name needs scrolling")
         }
         tab("Sales"); rule.onNodeWithContentDescription("${today.minusDays(1).format(java.time.format.DateTimeFormatter.ofPattern("d MMM", java.util.Locale.ENGLISH))}: ₹7,350").performClick(); rule.onNodeWithText("Yesterday, from 1 invoice").assertExists()
-        tap("4 things need a look"); rule.onNodeWithText("Your shop today").assertExists(); rule.onNodeWithContentDescription("Everything is saved").assertExists()
+        tab("Today"); rule.onNodeWithContentDescription("Everything is saved").assertExists()
         tap("To collect"); rule.onNodeWithText("Still to collect").assertExists()
     }
 
@@ -105,6 +105,28 @@ class OwnerFrontTest {
         tab("Shop"); fold("Running low"); rule.onNodeWithText("Sediment Filter").assertExists(); fold("Shortcuts"); rule.onNodeWithText("Customers").assertDoesNotExist()
         visit = 1; rule.waitForIdle(); rule.onNodeWithText("Sediment Filter").assertExists(); rule.onNodeWithText("Customers").assertDoesNotExist()
     }
+
+    @Test fun `what needs a look is opened or closed, and comes back when something is new`() {
+        var visit by mutableStateOf(0)
+        rule.setContent { PureFlowTheme { androidx.compose.runtime.CompositionLocalProvider(LocalInlineDialogs provides true) { key(visit) { MainScreen(session(), remember { SnackbarHostState() }, "home") } } } }
+        fun press(label: String) { rule.onNodeWithContentDescription(label).performClick(); rule.waitForIdle() }
+        fun sees(text: String) { rule.waitForIdle(); rule.onAllNodesWithText(text).onFirst().assertExists() }
+        tap("4 things need a look"); sees("RO Membrane 2 left, Sediment Filter 3 left"); sees("Latha Menon, Joseph Mathew"); shot("look")
+        press("Close Low stock"); shot("look-closed"); tap("Done"); sees("3 things need a look"); sees("Parts running out"); shot("look-after")
+        visit = 1; sees("3 things need a look")
+        // One more of the same part gone is nothing new. Running out is, and so is another part.
+        apply(AdjustStock("b1", "anu", at, "p2", -1)); sees("3 things need a look")
+        apply(AdjustStock("b2", "anu", at, "p2", -1)); sees("4 things need a look")
+        tap("4 things need a look"); press("Close Low stock"); tap("Done"); sees("3 things need a look")
+        apply(AdjustStock("b3", "anu", at, "p1", -38)); sees("4 things need a look")
+        // A part that was filled up and runs low again counts again.
+        tap("4 things need a look"); press("Close Low stock"); tap("Done")
+        apply(AdjustStock("b4", "anu", at, "p1", 30)); sees("3 things need a look"); apply(AdjustStock("b5", "anu", at, "p1", -30)); sees("4 things need a look")
+        tap("4 things need a look"); for (t in listOf("Low stock", "Open requests", "Overdue services", "AMC to renew")) press("Close $t"); sees("Nothing new to look at."); tap("Done"); shot("look-none")
+        tap("Nothing new to look at"); press("Show again Low stock"); tap("Low stock: parts running out"); rule.onNodeWithText("Needs a look").assertDoesNotExist(); rule.onNodeWithText("Your shop today").assertDoesNotExist()
+    }
+
+    @Test fun `the list as the phone shows it`() { show(); tap("4 things need a look"); shot("look-dialog") }
 
     @Test fun `the page is the same whoever the admin owner is`() {
         val seen = mutableListOf<List<String>>(); show()
