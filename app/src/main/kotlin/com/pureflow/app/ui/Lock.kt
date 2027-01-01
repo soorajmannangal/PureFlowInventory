@@ -27,7 +27,7 @@ fun LockPage(name: String, canAsk: Boolean, ask: () -> Unit, usePassword: () -> 
         Ic(R.drawable.ic_lock, 56.dp, OnHeaderSoft)
         PlainText("PureFlow", color = OnHeader, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.SemiBold)
         PlainText(name, color = OnHeaderSoft)
-        if (canAsk) Button(ask, Modifier.fillMaxWidth().heightIn(min = 52.dp)) { Text("Unlock with fingerprint") }
+        if (canAsk) Button(ask, Modifier.widthIn(max = 480.dp).fillMaxWidth().heightIn(min = 52.dp)) { Text("Unlock with fingerprint") }
         else Text("This phone no longer has a screen lock.", color = OnHeaderSoft)
         TextButton(usePassword, colors = ButtonDefaults.textButtonColors(contentColor = OnHeader)) { Text("Use my password instead") }
     }

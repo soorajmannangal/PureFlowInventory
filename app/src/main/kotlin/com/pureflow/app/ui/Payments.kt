@@ -115,7 +115,7 @@ private fun PaymentItem(s: Session, p: Payment, showCustomer: Boolean, onCancel:
 private enum class MoneyTab(val label: String) { DUE("To collect"), RECEIVED("Received"), CASH("Cash with technicians") }
 
 @Composable
-fun PaymentsScreen(s: Session, go: (String) -> Unit, back: () -> Unit) {
+fun PaymentsScreen(s: Session, go: (String) -> Unit, back: (() -> Unit)?) {
     val today = LocalDate.now()
     val context = LocalContext.current
     val office = s.can(Action.TAKE_CASH)
@@ -135,7 +135,7 @@ fun PaymentsScreen(s: Session, go: (String) -> Unit, back: () -> Unit) {
                     if (unpaid.isEmpty()) item { Empty(R.drawable.ic_task_alt, "Everything is paid", "Invoices that are not fully paid show up here.") }
                     items(unpaid, key = { it.id }) { i ->
                         val c = s.db.customers[i.customerId]
-                        Panel(onClick = { go("invoice/${i.id}") }) {
+                        Panel(selected = isPicked("invoice/${i.id}"), onClick = { go("invoice/${i.id}") }) {
                             Item(c?.name ?: "Unknown customer", "${i.label}, ${day(i.date)}", leading = { Avatar(c?.name ?: "?") }, end = { if (c != null) CallButton(c.phone) }, chips = {
                                 DueChip(s.db.duePaise(i)); Chip(ago(i.date), Tone.QUIET, R.drawable.ic_calendar_month)
                             })
@@ -151,7 +151,7 @@ fun PaymentsScreen(s: Session, go: (String) -> Unit, back: () -> Unit) {
                             for (m in PayMethod.entries) received.filter { it.method == m }.sumOf { it.amountPaise }.let { if (it > 0) Fact(m.label, rupees(it)) }
                         }
                     }
-                    items(received, key = { it.id }) { p -> Panel(onClick = { go("invoice/${p.invoiceId}") }) { PaymentItem(s, p, showCustomer = true) } }
+                    items(received, key = { it.id }) { p -> Panel(selected = isPicked("invoice/${p.invoiceId}"), onClick = { go("invoice/${p.invoiceId}") }) { PaymentItem(s, p, showCustomer = true) } }
                 }
                 MoneyTab.CASH -> {
                     if (cash.isEmpty()) item { Empty(R.drawable.ic_currency_rupee, "No cash to hand over", "Cash that technicians take from customers shows up here.") }

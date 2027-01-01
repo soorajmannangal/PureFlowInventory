@@ -37,7 +37,7 @@ private fun Entry(snackbar: SnackbarHostState, title: String, body: String, cont
             Ic(R.drawable.ic_water_drop, 56.dp, OnHeaderSoft)
             Text(title, color = OnHeader, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center)
             Text(body, color = OnHeaderSoft, textAlign = TextAlign.Center)
-            Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(24.dp), color = MaterialTheme.colorScheme.surfaceContainerLowest) {
+            Surface(Modifier.widthIn(max = 480.dp).fillMaxWidth(), shape = RoundedCornerShape(24.dp), color = MaterialTheme.colorScheme.surfaceContainerLowest) {
                 Column(
                     Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp),
                     horizontalAlignment = Alignment.CenterHorizontally, content = content,
