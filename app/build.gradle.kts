@@ -31,8 +31,10 @@ android {
     }
     buildTypes {
         release { signingConfig = signingConfigs.findByName("release") }
+        // For Google Play: no updater of its own (src/play). tools/play-bundle.sh builds it.
+        create("play") { initWith(getByName("release")) }
     }
-    buildFeatures { compose = true }
+    buildFeatures { compose = true; buildConfig = true }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
@@ -46,6 +48,11 @@ android {
             providers.gradleProperty("robolectricRepo").orNull?.let { test.systemProperty("robolectric.dependency.repo.url", it) }
         }
     }
+}
+
+// Above the same GitHub version, so that Play can replace that one. PlayStore.CODES_ABOVE is the same number.
+androidComponents.onVariants(androidComponents.selector().withBuildType("play")) { variant ->
+    variant.outputs.forEach { it.versionCode.set(1000 + android.defaultConfig.versionCode!!) }
 }
 
 dependencies {
