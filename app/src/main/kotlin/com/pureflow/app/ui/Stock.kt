@@ -54,7 +54,7 @@ fun StockScreen(s: Session, go: (String) -> Unit, back: (() -> Unit)? = null) {
             }
             items(list, key = { it.id }) { p ->
                 val have = s.db.stock(p.id)
-                Panel(onClick = { go("part/${p.id}") }) {
+                Panel(selected = isPicked("part/${p.id}"), onClick = { go("part/${p.id}") }) {
                     Item(p.name, p.details, leading = { IconTile(R.drawable.ic_inventory_2) }, end = { StockChip(have, p) }, chips = s.user.technicianId?.let { s.db.stockAt(p.id, it) }?.takeIf { it > 0 }?.let { n -> { Chip("$n with you", Tone.VIOLET, R.drawable.ic_engineering) } })
                     StockMeter(have, p)
                 }

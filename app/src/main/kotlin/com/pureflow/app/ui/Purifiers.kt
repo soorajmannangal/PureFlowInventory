@@ -168,7 +168,7 @@ fun AmcItem(s: Session, a: Amc, today: LocalDate, showCustomer: Boolean = true, 
 private enum class AmcFilter(val label: String) { ACTIVE("Active"), RENEW("To renew"), ALL("All") }
 
 @Composable
-fun AmcsScreen(s: Session, go: (String) -> Unit, back: () -> Unit) {
+fun AmcsScreen(s: Session, go: (String) -> Unit, back: (() -> Unit)?) {
     if (!s.can(Action.SEE_CUSTOMERS)) return Page("AMC contracts", back) { padding -> PageColumn(padding) { Hint("Only owners and accountants can see this page.") } }
     val today = LocalDate.now()
     val context = LocalContext.current
@@ -183,7 +183,7 @@ fun AmcsScreen(s: Session, go: (String) -> Unit, back: () -> Unit) {
             val list = lists.getValue(filter)
             if (list.isEmpty()) item { Empty(R.drawable.ic_verified_user, "No contracts here", "Open a customer, then their purifier, to sell an AMC.") }
             items(list, key = { it.id }) { a ->
-                Panel {
+                Panel(selected = isPicked("purifier/${a.purifierId}")) {
                     AmcItem(s, a, today) { go("purifier/${a.purifierId}") }
                     val c = s.db.customers[a.customerId]
                     if (filter == AmcFilter.RENEW && c != null) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -219,8 +219,8 @@ fun NewAmcScreen(s: Session, purifierId: String?, go: (String) -> Unit, back: ()
             s.save(CreateAmc(opId, s.user.username, nowIso(), p.id, technician!!.id, today.toString(), from.toString(), to.toString(), n!!, parts, first.toString(), money!!, pay.paise(money), pay.method ?: PayMethod.CASH), back)
         }
     }) { padding ->
-        PageColumn(padding) {
-            Panel("Contract") {
+        PageColumn(padding, wide = true) {
+            Sides({ Panel("Contract") {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     DateField("From", from, Modifier.weight(1f)) { from = it; to = it.plusYears(1).minusDays(1); first = it.plusMonths(12L / ((n ?: 3).coerceAtMost(12))) }
                     DateField("To", to, Modifier.weight(1f)) { to = it }
@@ -229,9 +229,8 @@ fun NewAmcScreen(s: Session, purifierId: String?, go: (String) -> Unit, back: ()
                 DateField("First visit", first, Modifier.fillMaxWidth()) { first = it }
                 Row(verticalAlignment = Alignment.CenterVertically) { Text("Parts are included", Modifier.weight(1f)); Switch(parts, { parts = it }) }
                 Picker("Technician", s.db.activeTechnicians(), technician, { it.name }) { technician = it }
-            }
-            Panel("Price") { Field("Price (₹)", price, { price = it }, KeyboardType.Decimal) }
-            PayPanel(pay, money ?: 0)
+            } }, { Panel("Price") { Field("Price (₹)", price, { price = it }, KeyboardType.Decimal) }
+            PayPanel(pay, money ?: 0) })
         }
     }
 }

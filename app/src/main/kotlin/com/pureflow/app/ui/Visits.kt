@@ -137,7 +137,7 @@ private fun JobPicture(s: Session, p: JobPhoto, modifier: Modifier, whole: Boole
 
 /** One day's visits, a list for each technician. */
 @Composable
-fun PlanScreen(s: Session, go: (String) -> Unit, back: () -> Unit) {
+fun PlanScreen(s: Session, go: (String) -> Unit, back: (() -> Unit)?) {
     var day by remember { mutableStateOf(LocalDate.now()) }
     val plan = remember(s.db, s.user, day) { s.db.plan(day).filter { s.user.canSee(it.request) } }
     val waiting = remember(s.db, s.user) { s.db.requests.values.filter { it.status == RequestStatus.PLACED && s.user.canSee(it) && s.db.job(it.id).let { j -> j.date == null || daysFromToday(j.date!!) < 0 } }.sortedBy { it.requestDate } }
@@ -153,10 +153,10 @@ fun PlanScreen(s: Session, go: (String) -> Unit, back: () -> Unit) {
             if (plan.isEmpty()) item { Empty(R.drawable.ic_calendar_month, "No visits planned", "Open a request and plan its visit for this day.") }
             for ((technicianId, jobs) in plan.groupBy { it.request.technicianId }.toList().sortedBy { (id, _) -> s.db.technicians[id]?.name ?: "" }) {
                 item("t$technicianId") { Heading("${s.db.technicians[technicianId]?.name ?: "Not assigned"} (${jobs.size})") }
-                items(jobs, key = { it.request.id }) { j -> Panel(onClick = { go("request/${j.request.id}") }) { RequestItem(s, j.request, onClick = null) } }
+                items(jobs, key = { it.request.id }) { j -> Panel(selected = isPicked("request/${j.request.id}"), onClick = { go("request/${j.request.id}") }) { RequestItem(s, j.request, onClick = null) } }
             }
             if (waiting.isNotEmpty()) item { Heading("Without a day, or missed (${waiting.size})") }
-            items(waiting, key = { "w" + it.id }) { r -> Panel(onClick = { go("request/${r.id}") }) { RequestItem(s, r, onClick = null) } }
+            items(waiting, key = { "w" + it.id }) { r -> Panel(selected = isPicked("request/${r.id}"), onClick = { go("request/${r.id}") }) { RequestItem(s, r, onClick = null) } }
         }
     }
 }

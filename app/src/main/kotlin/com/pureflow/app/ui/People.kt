@@ -12,7 +12,7 @@ import com.pureflow.core.*
 import java.time.LocalDate
 
 @Composable
-fun CustomersScreen(s: Session, go: (String) -> Unit, back: () -> Unit) {
+fun CustomersScreen(s: Session, go: (String) -> Unit, back: (() -> Unit)?) {
     var search by rememberSaveable { mutableStateOf("") }
     val list = remember(s.db, search) {
         val q = search.trim()
@@ -29,7 +29,7 @@ fun CustomersScreen(s: Session, go: (String) -> Unit, back: () -> Unit) {
             items(list, key = { it.id }) { c ->
                 ItemCard(
                     c.name, "${c.phone}\n${c.address}".trim(), { Avatar(c.name) }, { CallButton(c.phone) },
-                    visits[c.id]?.let { last -> { Chip("Last visit ${day(last)}", Tone.QUIET, R.drawable.ic_history) } },
+                    visits[c.id]?.let { last -> { Chip("Last visit ${day(last)}", Tone.QUIET, R.drawable.ic_history) } }, isPicked("customer/${c.id}"),
                 ) { go("customer/${c.id}") }
             }
         }

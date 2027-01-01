@@ -14,7 +14,7 @@ import com.pureflow.core.*
 import java.time.LocalDate
 
 @Composable
-private fun NotAllowed(back: () -> Unit) = Page("Sale inquiries", back) { padding -> PageColumn(padding) { Hint("Only owners and accountants can see sale inquiries.") } }
+private fun NotAllowed(back: (() -> Unit)?) = Page("Sale inquiries", back) { padding -> PageColumn(padding) { Hint("Only owners and accountants can see sale inquiries.") } }
 
 @Composable
 private fun InquiryChips(s: Session, q: Inquiry) {
@@ -41,7 +41,7 @@ fun InquiryItem(s: Session, q: Inquiry, onClick: (() -> Unit)?) = Item(
 )
 
 @Composable
-fun InquiriesScreen(s: Session, go: (String) -> Unit, back: () -> Unit) {
+fun InquiriesScreen(s: Session, go: (String) -> Unit, back: (() -> Unit)?) {
     if (!s.can(Action.MANAGE_INQUIRIES)) return NotAllowed(back)
     var status by rememberSaveable { mutableStateOf(InquiryStatus.OPEN) }
     var search by rememberSaveable { mutableStateOf("") }
@@ -61,7 +61,7 @@ fun InquiriesScreen(s: Session, go: (String) -> Unit, back: () -> Unit) {
                 if (search.isBlank()) Empty(R.drawable.ic_storefront, "No inquiries here", "Add one when a customer calls about buying a purifier.")
                 else Empty(R.drawable.ic_search, "Nothing found", "Try a shorter word, or another filter.")
             }
-            items(list, key = { it.id }) { q -> Panel(onClick = { go("inquiry/${q.id}") }) { InquiryItem(s, q, null) } }
+            items(list, key = { it.id }) { q -> Panel(selected = isPicked("inquiry/${q.id}"), onClick = { go("inquiry/${q.id}") }) { InquiryItem(s, q, null) } }
         }
     }
 }
@@ -131,16 +131,15 @@ fun InquiryFormScreen(s: Session, id: String?, back: () -> Unit) {
             s.save(SaveInquiry(opId, s.user.username, nowIso(), q, id == null), back)
         }
     }) { padding ->
-        PageColumn(padding) {
-            Panel("Customer") {
+        PageColumn(padding, wide = true) {
+            Sides({ Panel("Customer") {
                 Field("Customer name", name, { name = it })
                 Field("Phone number", phone, { phone = it }, KeyboardType.Phone)
                 if (other != null) Chip("Already has an open inquiry: ${other.name}", Tone.WARN, R.drawable.ic_warning)
                 else if (customer != null) Chip("Existing customer: ${customer.name}", Tone.GOOD, R.drawable.ic_check_circle)
                 Field("Place", place, { place = it })
                 Field("Address", address, { address = it }, lines = 2)
-            }
-            Panel("Inquiry") {
+            } }, { Panel("Inquiry") {
                 Field("Interested in (optional)", interest, { interest = it })
                 Field("Notes (optional)", notes, { notes = it }, lines = 2)
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -148,7 +147,7 @@ fun InquiryFormScreen(s: Session, id: String?, back: () -> Unit) {
                     Switch(followUp != null, { followUp = if (it) LocalDate.now().plusDays(2) else null })
                 }
                 followUp?.let { DateField("Call again on", it, Modifier.fillMaxWidth()) { d -> followUp = d } }
-            }
+            } })
         }
     }
 }

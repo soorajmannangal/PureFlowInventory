@@ -2,6 +2,7 @@ package com.pureflow.app.ui
 
 import androidx.activity.compose.BackHandler
 import androidx.annotation.DrawableRes
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
@@ -10,8 +11,11 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavGraph.Companion.findStartDestination
+import androidx.navigation.NavGraphBuilder
+import androidx.navigation.NavHostController
 import androidx.navigation.compose.*
 import com.pureflow.app.R
 import com.pureflow.core.ReportKind
@@ -53,15 +57,22 @@ private fun Pages(s: Session, snackbar: SnackbarHostState, start: String, openPa
             launchSingleTop = true; restoreState = true
         }
     }
-    val go: (String) -> Unit = { to -> if (to.startsWith("view-home/") && workAs(to.substringAfter('/'))) Unit else if (tabs.any { it.route == to }) openTab(to) else nav.navigate(to) { launchSingleTop = true } }
+    val desk = deskFor(s.user)
+    val opening = remember { Opening() }
+    var leavingFor by remember { mutableStateOf<String?>(null) }
+    val go: (String) -> Unit = { to ->
+        if (to.startsWith("view-home/") && workAs(to.substringAfter('/'))) Unit
+        else if (tabs.any { it.route == to } || desk != null && inMenu(to)) openTab(to)
+        else if (desk == null || isForm(to) || to == "technicians") nav.navigate(to) { launchSingleTop = true }
+        else { opening.route = to; areaOf(to).route.let { if (nav.currentDestination?.route != it) openTab(it) } }
+    }
     val back: () -> Unit = { nav.popBackStack() }
-    // The same page is a tab for some roles, and opens from More for others.
-    fun backUnless(tab: Tab) = back.takeIf { tab !in tabs }
-    LaunchedEffect(openPage) { if (openPage != null) { nav.navigate(openPage) { launchSingleTop = true }; onPageOpened() } }
+    LaunchedEffect(openPage) { if (openPage != null) { if (desk != null) go(openPage) else nav.navigate(openPage) { launchSingleTop = true }; onPageOpened() } }
+    CompositionLocalProvider(LocalDesk provides desk) {
     Scaffold(
         snackbarHost = { SnackbarHost(snackbar) },
         bottomBar = {
-            val hasTabs = tabs.any { it.route == route }
+            val hasTabs = desk == null && tabs.any { it.route == route }
             Column {
             if (stop != null) Surface(color = Tone.WARN.soft(), contentColor = Tone.WARN.strong()) {
                 Row((if (hasTabs) Modifier else Modifier.navigationBarsPadding()).fillMaxWidth().padding(start = 16.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -81,64 +92,92 @@ private fun Pages(s: Session, snackbar: SnackbarHostState, start: String, openPa
         },
         contentWindowInsets = WindowInsets.navigationBars,
     ) { padding ->
-        NavHost(nav, start, Modifier.padding(padding).consumeWindowInsets(padding)) {
-            composable("home") { HomeScreen(s, go) }
-            composable("due") { DueScreen(s, go, back) }
-            composable("requests") { RequestsScreen(s, go, backUnless(Tab.REQUESTS)) }
-            composable("request/new?customer={customer}&purifier={purifier}") { NewRequestScreen(s, it.arguments?.getString("customer"), it.arguments?.getString("purifier"), back) }
-            composable("purifier/{id}") { PurifierScreen(s, it.arguments!!.getString("id")!!, go, back) }
-            composable("amcs") { AmcsScreen(s, go, back) }
-            composable("amc/new?purifier={purifier}") { NewAmcScreen(s, it.arguments?.getString("purifier"), go, back) }
-            composable("payments") { PaymentsScreen(s, go, back) }
-            composable("plan") { PlanScreen(s, go, back) }
-            composable("shop") { ShopScreen(s, back) }
-            composable("owner-home") { OwnerHomeScreen(s, go, back) }
-            composable("request/{id}") { RequestScreen(s, it.arguments!!.getString("id")!!, go, back) }
-            composable("invoices") { InvoicesScreen(s, go, backUnless(Tab.INVOICES)) }
-            composable("invoice/new?request={request}&inquiry={inquiry}") {
-                NewInvoiceScreen(s, it.arguments?.getString("request"), it.arguments?.getString("inquiry"), back)
+        // One frame for phone and tablet, so a half-filled form survives when the window changes size.
+        Row(if (desk == null) Modifier else Modifier.background(MenuTop)) {
+            if (desk != null) {
+                val shown = if (inMenu(route)) route else nav.previousBackStackEntry?.destination?.route?.takeIf { isForm(route) && inMenu(it) } ?: Area.MORE.route
+                SideMenu(s, desk, shown, padding.calculateBottomPadding()) { to -> if (isForm(route)) leavingFor = to else go(to) }
             }
-            composable("invoice/{id}") { InvoiceScreen(s, it.arguments!!.getString("id")!!, go, back) }
-            composable("inquiries") { InquiriesScreen(s, go, back) }
-            composable("inquiry/new") { InquiryFormScreen(s, null, back) }
-            composable("inquiry/{id}") { InquiryScreen(s, it.arguments!!.getString("id")!!, go, back) }
-            composable("inquiry/{id}/edit") { InquiryFormScreen(s, it.arguments!!.getString("id"), back) }
-            composable("stock") { StockScreen(s, go, backUnless(Tab.STOCK)) }
-            composable("part/{id}") { PartScreen(s, it.arguments!!.getString("id")!!, back) }
-            composable("movements") { MovementsScreen(s, back) }
-            composable("more") { MoreScreen(s, go) }
-            composable("customers") { CustomersScreen(s, go, back) }
-            composable("customer/{id}") { CustomerScreen(s, it.arguments!!.getString("id")!!, go, back) }
-            composable("technicians") { TechniciansScreen(s, go, back) }
-            composable("technician/{id}") { TechnicianScreen(s, it.arguments!!.getString("id")!!, go, back) }
-            composable("messages") { MessagesScreen(s, go, back) }
-            composable("chat/{username}") { ChatScreen(s, it.arguments!!.getString("username")!!, back) }
-            composable("team") { TeamScreen(s, go, back) }
-            composable("team/{key}") { TeamMemberScreen(s, it.arguments!!.getString("key")!!, go, back) }
-            composable("view-home/{key}") { ViewHomeScreen(s, it.arguments!!.getString("key")!!, go, back) }
-            composable("reports") { ReportsScreen(s, go, back) }
-            composable("report/{kind}") { ReportScreen(s, ReportKind.valueOf(it.arguments!!.getString("kind")!!), back) }
-            composable("lists/{kind}") { ListScreen(s, ListKind.valueOf(it.arguments!!.getString("kind")!!), back) }
-            composable("users") { UsersScreen(s, go, backUnless(Tab.USERS)) }
-            composable("activity") { ActivityScreen(s, backUnless(Tab.ACTIVITY)) }
-            composable("phones") { PhonesScreen(s, back) }
-            composable("volume") { VolumeScreen(s, back) }
-            composable("storage") { StorageScreen(s, back) }
-            composable("user/new?role={role}&technician={technician}") { entry ->
-                UserFormScreen(s, null, entry.arguments?.getString("role"), entry.arguments?.getString("technician"), back) { username ->
-                    nav.navigate("setup-code/$username") { popUpTo("user/new?role={role}&technician={technician}") { inclusive = true } }
+            val page = if (desk == null) Modifier else Modifier.statusBarsPadding().clip(RoundedCornerShape(topStart = 24.dp)).background(MaterialTheme.colorScheme.background)
+            NavHost(nav, start, Modifier.weight(1f).then(page).padding(padding).consumeWindowInsets(padding)) {
+                pages(s, nav, go, back, { back.takeIf { _ -> if (desk != null) !inMenu(it) else tabs.none { tab -> tab.route == it } } }) { route, list ->
+                    val section = Area.entries.firstOrNull { it.route == route }
+                    if (desk == null || section == null) list(go)
+                    else AreaPanes(section, opening, go, back, list) { inner, onward -> pages(s, inner, onward, { inner.popBackStack() }, { null }) { _, other -> other(onward) } }
                 }
             }
-            composable("user/{username}") { UserScreen(s, it.arguments!!.getString("username")!!, go, back) }
-            composable("user/{username}/edit") { UserFormScreen(s, it.arguments!!.getString("username"), null, null, back) { back() } }
-            composable("profile/{username}") { ProfileScreen(s, it.arguments!!.getString("username")!!, go, back) }
-            composable("profile/{username}/edit") { ProfileFormScreen(s, it.arguments!!.getString("username")!!, back) }
-            composable("profile/{username}/id") { IdCardFormScreen(s, it.arguments!!.getString("username")!!, back) }
-            composable("profile/{username}/id/open") { IdCardScreen(s, it.arguments!!.getString("username")!!, back) }
-            composable("setup-code/{username}") { SetupCodeScreen(s, it.arguments!!.getString("username")!!, back) }
-            composable("password") { ChangePasswordScreen(s, back) }
         }
     }
+    leavingFor?.let { to ->
+        ConfirmDialog("Leave this page?", "What you typed here is not saved yet.", "Leave", { leavingFor = null }) {
+            leavingFor = null
+            while (isForm(nav.currentDestination?.route) && nav.popBackStack()) Unit
+            go(to)
+        }
+    }
+    }
+}
+
+/** Every page. [backOn] gives pages of the menu their back arrow, or none. [section] frames the lists that can have a record beside them. */
+private fun NavGraphBuilder.pages(
+    s: Session, nav: NavHostController, go: (String) -> Unit, back: () -> Unit, backOn: (String) -> (() -> Unit)?,
+    section: @Composable (String, @Composable ((String) -> Unit) -> Unit) -> Unit,
+) {
+    composable("home") { HomeScreen(s, go) }
+    composable("due") { section("due") { open -> DueScreen(s, open, backOn("due")) } }
+    composable("requests") { section("requests") { open -> RequestsScreen(s, open, backOn("requests")) } }
+    composable("request/new?customer={customer}&purifier={purifier}") { NewRequestScreen(s, it.arguments?.getString("customer"), it.arguments?.getString("purifier"), back) }
+    composable("purifier/{id}") { PurifierScreen(s, it.arguments!!.getString("id")!!, go, back) }
+    composable("amcs") { section("amcs") { open -> AmcsScreen(s, open, backOn("amcs")) } }
+    composable("amc/new?purifier={purifier}") { NewAmcScreen(s, it.arguments?.getString("purifier"), go, back) }
+    composable("payments") { section("payments") { open -> PaymentsScreen(s, open, backOn("payments")) } }
+    composable("plan") { section("plan") { open -> PlanScreen(s, open, backOn("plan")) } }
+    composable("shop") { ShopScreen(s, back) }
+    composable("owner-home") { OwnerHomeScreen(s, go, back) }
+    composable("request/{id}") { RequestScreen(s, it.arguments!!.getString("id")!!, go, back) }
+    composable("invoices") { section("invoices") { open -> InvoicesScreen(s, open, backOn("invoices")) } }
+    composable("invoice/new?request={request}&inquiry={inquiry}") {
+        NewInvoiceScreen(s, it.arguments?.getString("request"), it.arguments?.getString("inquiry"), back)
+    }
+    composable("invoice/{id}") { InvoiceScreen(s, it.arguments!!.getString("id")!!, go, back) }
+    composable("inquiries") { section("inquiries") { open -> InquiriesScreen(s, open, backOn("inquiries")) } }
+    composable("inquiry/new") { InquiryFormScreen(s, null, back) }
+    composable("inquiry/{id}") { InquiryScreen(s, it.arguments!!.getString("id")!!, go, back) }
+    composable("inquiry/{id}/edit") { InquiryFormScreen(s, it.arguments!!.getString("id"), back) }
+    composable("stock") { section("stock") { open -> StockScreen(s, open, backOn("stock")) } }
+    composable("part/{id}") { PartScreen(s, it.arguments!!.getString("id")!!, back) }
+    composable("movements") { MovementsScreen(s, back) }
+    composable("more") { section("more") { open -> MoreScreen(s, open) } }
+    composable("customers") { section("customers") { open -> CustomersScreen(s, open, backOn("customers")) } }
+    composable("customer/{id}") { CustomerScreen(s, it.arguments!!.getString("id")!!, go, back) }
+    composable("technicians") { TechniciansScreen(s, go, back) }
+    composable("technician/{id}") { TechnicianScreen(s, it.arguments!!.getString("id")!!, go, back) }
+    composable("messages") { section("messages") { open -> MessagesScreen(s, open, backOn("messages")) } }
+    composable("chat/{username}") { ChatScreen(s, it.arguments!!.getString("username")!!, back) }
+    composable("team") { TeamScreen(s, go, back) }
+    composable("team/{key}") { TeamMemberScreen(s, it.arguments!!.getString("key")!!, go, back) }
+    composable("view-home/{key}") { ViewHomeScreen(s, it.arguments!!.getString("key")!!, go, back) }
+    composable("reports") { ReportsScreen(s, go, back) }
+    composable("report/{kind}") { ReportScreen(s, ReportKind.valueOf(it.arguments!!.getString("kind")!!), back) }
+    composable("lists/{kind}") { ListScreen(s, ListKind.valueOf(it.arguments!!.getString("kind")!!), back) }
+    composable("users") { UsersScreen(s, go, backOn("users")) }
+    composable("activity") { ActivityScreen(s, backOn("activity")) }
+    composable("phones") { PhonesScreen(s, back) }
+    composable("volume") { VolumeScreen(s, back) }
+    composable("storage") { StorageScreen(s, back) }
+    composable("user/new?role={role}&technician={technician}") { entry ->
+        UserFormScreen(s, null, entry.arguments?.getString("role"), entry.arguments?.getString("technician"), back) { username ->
+            nav.navigate("setup-code/$username") { popUpTo("user/new?role={role}&technician={technician}") { inclusive = true } }
+        }
+    }
+    composable("user/{username}") { UserScreen(s, it.arguments!!.getString("username")!!, go, back) }
+    composable("user/{username}/edit") { UserFormScreen(s, it.arguments!!.getString("username"), null, null, back) { back() } }
+    composable("profile/{username}") { ProfileScreen(s, it.arguments!!.getString("username")!!, go, back) }
+    composable("profile/{username}/edit") { ProfileFormScreen(s, it.arguments!!.getString("username")!!, back) }
+    composable("profile/{username}/id") { IdCardFormScreen(s, it.arguments!!.getString("username")!!, back) }
+    composable("profile/{username}/id/open") { IdCardScreen(s, it.arguments!!.getString("username")!!, back) }
+    composable("setup-code/{username}") { SetupCodeScreen(s, it.arguments!!.getString("username")!!, back) }
+    composable("password") { ChangePasswordScreen(s, back) }
 }
 
 /** Anything about syncing the user should know. Shows nothing when all is well. */

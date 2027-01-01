@@ -97,11 +97,18 @@ fun Avatar(name: String, size: Dp = 44.dp, photo: String? = null) {
 fun IconTile(@DrawableRes icon: Int, tone: Tone = Tone.WATER, size: Dp = 44.dp) =
     Box(Modifier.size(size).clip(RoundedCornerShape(size * 0.3f)).background(tone.soft()), Alignment.Center) { Ic(icon, size * 0.52f, tone.strong()) }
 
+/** Marks the record that is open beside its list, on a tablet. */
+@Composable
+fun isPicked(route: String) = LocalPicked.current == route
+
+@Composable
+private fun cardColor(selected: Boolean) = if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerLowest
+
 /** A white card. Everything on a page sits in one of these. */
 @Composable
 fun Panel(
     title: String? = null, modifier: Modifier = Modifier, action: String? = null, onAction: () -> Unit = {},
-    onClick: (() -> Unit)? = null, content: @Composable ColumnScope.() -> Unit,
+    onClick: (() -> Unit)? = null, selected: Boolean = false, content: @Composable ColumnScope.() -> Unit,
 ) {
     val body: @Composable () -> Unit = {
         Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -113,7 +120,7 @@ fun Panel(
         }
     }
     val shape = RoundedCornerShape(20.dp)
-    val color = MaterialTheme.colorScheme.surfaceContainerLowest
+    val color = cardColor(selected)
     if (onClick == null) Surface(modifier.fillMaxWidth(), shape, color, content = body)
     else Surface(onClick, modifier.fillMaxWidth(), shape = shape, color = color, content = body)
 }
@@ -146,8 +153,8 @@ fun Chevron() = Ic(R.drawable.ic_chevron_right, 20.dp, MaterialTheme.colorScheme
 @Composable
 fun ItemCard(
     title: String, detail: String = "", leading: @Composable () -> Unit = {}, end: @Composable () -> Unit = {},
-    chips: (@Composable FlowRowScope.() -> Unit)? = null, onClick: () -> Unit,
-) = Surface(onClick, Modifier.fillMaxWidth(), shape = RoundedCornerShape(18.dp), color = MaterialTheme.colorScheme.surfaceContainerLowest) {
+    chips: (@Composable FlowRowScope.() -> Unit)? = null, selected: Boolean = false, onClick: () -> Unit,
+) = Surface(onClick, Modifier.fillMaxWidth(), shape = RoundedCornerShape(18.dp), color = cardColor(selected)) {
     Item(title, detail, Modifier.padding(14.dp), leading, end, chips)
 }
 
