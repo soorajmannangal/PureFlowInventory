@@ -1,7 +1,7 @@
 {
-  "versionCode": 22,
-  "versionName": "2.8.8",
-  "file": "pureflow-2.8.8.apk",
-  "sha256": "09f6a97a9dac866278dd60153fbfbf124e2404363e51787d7b951cccb360efed",
-  "notes": "Owners can open what needs a look, and close it once they have seen it"
+  "versionCode": 23,
+  "versionName": "2.9.0",
+  "file": "pureflow-2.9.0.apk",
+  "sha256": "2b165c9a8fd1607b83379bf80549b785b922982541188e53ad75ae34e87c9b7f",
+  "notes": "Accountants get a new layout on tablets and other wide screens: a side menu, and lists next to the open record. Phones look the same as before"
 }
