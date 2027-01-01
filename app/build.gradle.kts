@@ -18,8 +18,8 @@ android {
         minSdk = 26
         targetSdk = 37
         // Raise both for every release; tools/release.sh publishes it.
-        versionCode = 22
-        versionName = "2.8.8"
+        versionCode = 23
+        versionName = "2.9.0"
     }
     if (signing.isNotEmpty()) {
         signingConfigs.create("release") {

@@ -17,6 +17,10 @@ Roles (owner, accountant, technician) are enforced by the app only. The engineer
 
 Everything in the data repository is plain text, including ID card numbers and photos, so keep it private. Only two things are protected: login passwords are stored as hashes, and `data/move.json` holds the new GitHub key locked for each phone.
 
+## On a tablet
+
+Accountants get their own layout on a wide screen (`app/.../ui/Desk.kt`): a menu at the side, a dashboard, each list next to the record that is open, and forms in two columns. It is chosen by the room the app has (from 600 x 480 dp), not by the device, so it follows turning the tablet and split screen. From 900 dp wide the list and the record stand next to each other; below that the record covers the list. Other roles, and accountants on phones, have the phone layout.
+
 ## Setting up phones
 
 1. On GitHub, create a fine-grained personal access token for the data repository only, with **Contents: Read and write**.

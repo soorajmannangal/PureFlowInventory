@@ -38,7 +38,7 @@ fun UnreadBadge(n: Int) {
 
 /** Conversations, then everyone else who can be written to. */
 @Composable
-fun MessagesScreen(s: Session, go: (String) -> Unit, back: () -> Unit) {
+fun MessagesScreen(s: Session, go: (String) -> Unit, back: (() -> Unit)?) {
     if (s.helper != null) return Page("Messages", back) { padding -> PageColumn(padding) { Hint("Messages are private.") } }
     LaunchedEffect(Unit) { s.allowNotifications() }
     val me = s.user
@@ -52,7 +52,7 @@ fun MessagesScreen(s: Session, go: (String) -> Unit, back: () -> Unit) {
             if (talks.isEmpty() && others.isEmpty()) item { Empty(R.drawable.ic_chat, "Nobody to write to yet", "People show up here once they are added as users.") }
             items(talks, key = { it.with.username }) { c ->
                 val mine = c.last.from == me.username
-                Panel(onClick = { go("chat/${c.with.username}") }) {
+                Panel(selected = isPicked("chat/${c.with.username}"), onClick = { go("chat/${c.with.username}") }) {
                     Item(s.db.personName(c.with.username, me), leading = { Avatar(s.db.personName(c.with.username, me), 52.dp, s.photoOf(c.with)) }, chips = {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                             if (mine) Ticks(s, c.last)
@@ -68,7 +68,7 @@ fun MessagesScreen(s: Session, go: (String) -> Unit, back: () -> Unit) {
             }
             if (others.isNotEmpty()) item("others") { Heading("Start a conversation") }
             items(others, key = { it.username }) { u ->
-                Panel(onClick = { go("chat/${u.username}") }) { Item(u.name, u.title, leading = { Avatar(u.name, 44.dp, s.photoOf(u)) }, end = { Chevron() }) }
+                Panel(selected = isPicked("chat/${u.username}"), onClick = { go("chat/${u.username}") }) { Item(u.name, u.title, leading = { Avatar(u.name, 44.dp, s.photoOf(u)) }, end = { Chevron() }) }
             }
         }
     }
@@ -127,7 +127,7 @@ private fun Bubble(s: Session, m: ChatMessage) {
     val colors = MaterialTheme.colorScheme
     Row(Modifier.fillMaxWidth(), horizontalArrangement = if (mine) Arrangement.End else Arrangement.Start) {
         Surface(
-            Modifier.widthIn(max = 300.dp), color = if (mine) colors.primaryContainer else colors.surfaceContainerLowest,
+            Modifier.widthIn(max = if (LocalDesk.current != null) 480.dp else 300.dp), color = if (mine) colors.primaryContainer else colors.surfaceContainerLowest,
             contentColor = if (mine) colors.onPrimaryContainer else colors.onSurface,
             shape = RoundedCornerShape(18.dp, 18.dp, if (mine) 4.dp else 18.dp, if (mine) 18.dp else 4.dp),
         ) {

@@ -61,7 +61,7 @@ fun RequestsScreen(s: Session, go: (String) -> Unit, back: (() -> Unit)? = null)
                 if (search.isBlank()) Empty(R.drawable.ic_build, "No requests here", "Requests that are ${filter.label.lowercase()} show up here.")
                 else Empty(R.drawable.ic_search, "Nothing found", "Try a shorter word, or another filter.")
             }
-            items(list, key = { it.id }) { r -> Panel(onClick = { go("request/${r.id}") }) { RequestItem(s, r, onClick = null) } }
+            items(list, key = { it.id }) { r -> Panel(selected = isPicked("request/${r.id}"), onClick = { go("request/${r.id}") }) { RequestItem(s, r, onClick = null) } }
         }
     }
 }
@@ -164,8 +164,8 @@ fun NewRequestScreen(s: Session, customerId: String?, purifierId: String?, back:
             )
         }
     }) { padding ->
-        PageColumn(padding) {
-            CustomerPanel(customer, s.db)
+        PageColumn(padding, wide = true) {
+            Sides({ CustomerPanel(customer, s.db) }, {
             Panel("Product and problem") {
                 if (owned.isNotEmpty()) Picker("Purifier", owned + null, purifier, { if (it == null) "Another purifier" else s.db.labelOf(it) }) { choose(it) }
                 if (purifier == null) {
@@ -183,6 +183,7 @@ fun NewRequestScreen(s: Session, customerId: String?, purifierId: String?, back:
                 if (s.can(Action.ASSIGN_REQUEST)) Picker("Technician (optional)", s.db.activeTechnicians(), technician, { it.name }) { technician = it }
                 VisitFields(visitDate, visitTime) { d, t -> visitDate = d; visitTime = t }
             }
+            })
         }
     }
 }

@@ -27,6 +27,7 @@ import java.time.format.DateTimeFormatter
 import java.util.Locale
 
 private val longDay = DateTimeFormatter.ofPattern("EEEE, d MMMM", Locale.ENGLISH)
+fun longDate(date: LocalDate): String = date.format(longDay)
 private val shortDay = DateTimeFormatter.ofPattern("d MMM", Locale.ENGLISH)
 
 fun List<Bar>.toColumns() = map {
@@ -39,7 +40,7 @@ fun List<Bar>.toColumns() = map {
 fun HomeScreen(s: Session, go: (String) -> Unit) = when {
     s.user.admin -> AdminHome(s, go)
     s.user.role == Role.OWNER -> OwnerHome(s, go)
-    s.user.role == Role.ACCOUNTANT -> AccountantHome(s, go)
+    s.user.role == Role.ACCOUNTANT -> if (LocalDesk.current != null) DeskHome(s, go) else AccountantHome(s, go)
     else -> TechnicianHome(s, go)
 }
 
@@ -66,7 +67,7 @@ fun QuickGrid(go: (String) -> Unit, shortcuts: List<Shortcut>) {
     }
 }
 
-private fun Db.openRequests() = requests.values.filter { it.status == RequestStatus.PLACED }.sortedBy { it.requestDate + it.id }
+fun Db.openRequests() = requests.values.filter { it.status == RequestStatus.PLACED }.sortedBy { it.requestDate + it.id }
 
 @Composable
 private fun AccountantHome(s: Session, go: (String) -> Unit) {
@@ -153,6 +154,14 @@ private fun LowStock(s: Session, low: List<Part>, go: (String) -> Unit) {
     }
 }
 
+/** One icon and a few words on whether everything reached the shop's data. */
+fun syncState(s: Session): Pair<Int, String> = when {
+    s.sync.syncing -> R.drawable.ic_sync to "Syncing"
+    s.sync.accessProblem != null || s.sync.offline -> R.drawable.ic_cloud_off to "Not connected"
+    s.sync.pending.isNotEmpty() -> R.drawable.ic_sync to "Waiting to sync"
+    else -> R.drawable.ic_cloud_done to "Everything is saved"
+}
+
 @Composable
 private fun Hero(s: Session, figures: List<Pair<String, String>>, go: (String) -> Unit) = Column(
     Modifier.fillMaxWidth().clip(RoundedCornerShape(bottomStart = 28.dp, bottomEnd = 28.dp)).background(HeaderBrush).statusBarsPadding().padding(20.dp),
@@ -179,12 +188,7 @@ private fun Hero(s: Session, figures: List<Pair<String, String>>, go: (String) -
         for ((label, value) in figures) figure(label, value)
     }
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        val (icon, text) = when {
-            s.sync.syncing -> R.drawable.ic_sync to "Syncing"
-            s.sync.accessProblem != null || s.sync.offline -> R.drawable.ic_cloud_off to "Not connected"
-            s.sync.pending.isNotEmpty() -> R.drawable.ic_sync to "Waiting to sync"
-            else -> R.drawable.ic_cloud_done to "Everything is saved"
-        }
+        val (icon, text) = syncState(s)
         Ic(icon, 16.dp, OnHeaderSoft)
         Text(text, color = OnHeaderSoft, style = MaterialTheme.typography.bodySmall)
     }
@@ -202,7 +206,7 @@ private fun RowScope.Quick(text: String, @DrawableRes icon: Int, onClick: () -> 
 
 /** Asks staff to finish their own profile, until it is complete. */
 @Composable
-private fun ProfilePrompt(s: Session, go: (String) -> Unit) {
+fun ProfilePrompt(s: Session, go: (String) -> Unit) {
     val p = s.db.profile(s.user.username)
     if (p.complete || s.user.role == Role.OWNER) return
     Panel(onClick = { go("profile/${s.user.username}") }) {
@@ -261,11 +265,13 @@ fun DueItem(s: Session, d: Due, modifier: Modifier = Modifier, onClick: (() -> U
 private enum class DueFilter(val label: String) { OVERDUE("Overdue"), WEEK("Next 7 days"), MONTH("Next 30 days"), DATES("Choose dates") }
 
 @Composable
-fun DueScreen(s: Session, go: (String) -> Unit, back: () -> Unit) {
+fun DueScreen(s: Session, go: (String) -> Unit, back: (() -> Unit)?) {
     val today = LocalDate.now()
     var from by rememberSaveable { mutableStateOf(today) }
     var to by rememberSaveable { mutableStateOf(today.plusDays(90)) }
-    var pick by rememberSaveable { mutableStateOf(DueFilter.MONTH) }
+    // The tablet's home page counts the overdue ones, so a tap there must not lead to an empty list.
+    val desk = LocalDesk.current != null
+    var pick by rememberSaveable { mutableStateOf(if (desk && s.db.servicesOverdue(today).isNotEmpty()) DueFilter.OVERDUE else DueFilter.MONTH) }
     val list = remember(s.db, s.user, pick, from, to, today) {
         when (pick) {
             DueFilter.OVERDUE -> s.db.servicesOverdue(today)
@@ -283,7 +289,7 @@ fun DueScreen(s: Session, go: (String) -> Unit, back: () -> Unit) {
             if (pick == DueFilter.DATES) item { Panel { DateRange(from, to) { a, b -> from = a; to = b } } }
             if (list.isEmpty()) item { Empty(R.drawable.ic_event_repeat, "No services here", "Service dates come from your invoices.") }
             items(list, key = { it.invoice.id }) { d ->
-                Panel {
+                Panel(selected = isPicked("invoice/${d.invoice.id}")) {
                     DueItem(s, d) { go("invoice/${d.invoice.id}") }
                     if (d.openRequest != null) FilledTonalButton({ go("request/${d.openRequest!!.id}") }, Modifier.fillMaxWidth()) { Text("Open service request") }
                     else FilledTonalButton({ go("request/new?customer=${d.invoice.customerId}" + (d.purifier?.let { "&purifier=${it.id}" } ?: "")) }, Modifier.fillMaxWidth()) { Text("Create service request") }

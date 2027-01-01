@@ -29,6 +29,8 @@ private class Entry(@DrawableRes val icon: Int, val title: String, val detail: S
 fun MoreScreen(s: Session, go: (String) -> Unit) {
     var asked by remember { mutableStateOf(false) }
     var leaving by remember { mutableStateOf(false) }
+    // On a tablet the menu at the side has these already.
+    val phone = LocalDesk.current == null
     @Composable
     fun group(title: String, vararg entries: Entry?) {
         val shown = entries.filterNotNull()
@@ -44,7 +46,7 @@ fun MoreScreen(s: Session, go: (String) -> Unit) {
                     RoleChip(s.user); ProfileChip(mine)
                 }) { go("profile/${s.user.username}") }
             }
-            if (s.helper == null) Panel {
+            if (s.helper == null && phone) Panel {
                 Item("Messages", "Write to the others who use PureFlow", leading = { IconTile(R.drawable.ic_chat, Tone.GOOD, 40.dp) }, end = { UnreadBadge(s.db.unreadMessages(s.user.username).size); Chevron() }) { go("messages") }
             }
             group(
@@ -59,13 +61,13 @@ fun MoreScreen(s: Session, go: (String) -> Unit) {
                 Entry(R.drawable.ic_build, "Service requests", "Every job") { go("requests") }.takeIf { s.user.admin },
                 Entry(R.drawable.ic_receipt_long, "Invoices", "Every bill") { go("invoices") }.takeIf { s.user.admin },
                 Entry(R.drawable.ic_inventory_2, "Stock", "Parts and quantities") { go("stock") }.takeIf { s.user.admin },
-                Entry(R.drawable.ic_groups, "Customers", "Contacts and full history") { go("customers") }.takeIf { s.can(Action.SEE_CUSTOMERS) },
-                Entry(R.drawable.ic_storefront, "Sale inquiries", "People who want to buy a purifier") { go("inquiries") }.takeIf { s.can(Action.MANAGE_INQUIRIES) },
-                Entry(R.drawable.ic_calendar_month, "Day plan", "Visits by technician and time") { go("plan") },
-                Entry(R.drawable.ic_currency_rupee, "Payments", "What to collect, and what came in") { go("payments") },
-                Entry(R.drawable.ic_verified_user, "AMC contracts", "Visits left and renewals") { go("amcs") }.takeIf { s.can(Action.SEE_CUSTOMERS) },
+                Entry(R.drawable.ic_groups, "Customers", "Contacts and full history") { go("customers") }.takeIf { phone && s.can(Action.SEE_CUSTOMERS) },
+                Entry(R.drawable.ic_storefront, "Sale inquiries", "People who want to buy a purifier") { go("inquiries") }.takeIf { phone && s.can(Action.MANAGE_INQUIRIES) },
+                Entry(R.drawable.ic_calendar_month, "Day plan", "Visits by technician and time") { go("plan") }.takeIf { phone },
+                Entry(R.drawable.ic_currency_rupee, "Payments", "What to collect, and what came in") { go("payments") }.takeIf { phone },
+                Entry(R.drawable.ic_verified_user, "AMC contracts", "Visits left and renewals") { go("amcs") }.takeIf { phone && s.can(Action.SEE_CUSTOMERS) },
                 Entry(R.drawable.ic_storefront, "Shop details", "Name, logo, UPI and GST on invoices") { go("shop") }.takeIf { s.can(Action.MANAGE_SHOP) },
-                Entry(R.drawable.ic_event_repeat, "Services due", "Who to call next") { go("due") },
+                Entry(R.drawable.ic_event_repeat, "Services due", "Who to call next") { go("due") }.takeIf { phone },
                 Entry(R.drawable.ic_bar_chart, "Reports", "11 reports to read and share") { go("reports") }.takeIf { s.can(Action.SEE_REPORTS) },
                 Entry(R.drawable.ic_swap_vert, "Stock movements", "What went in and out, and who did it") { go("movements") }.takeIf { s.can(Action.CHANGE_STOCK) },
             )

@@ -81,7 +81,7 @@ fun InvoicesScreen(s: Session, go: (String) -> Unit, back: (() -> Unit)? = null)
             }
             if (list.isEmpty()) item { Empty(R.drawable.ic_receipt_long, "No invoices here", "Try other dates or a shorter search.") }
             items(list, key = { it.id }) { i ->
-                Panel(onClick = { go("invoice/${i.id}") }) { InvoiceItem(s, i, s.db.customers[i.customerId]?.name ?: "Unknown customer") }
+                Panel(selected = isPicked("invoice/${i.id}"), onClick = { go("invoice/${i.id}") }) { InvoiceItem(s, i, s.db.customers[i.customerId]?.name ?: "Unknown customer") }
             }
         }
     }
@@ -199,8 +199,8 @@ fun NewInvoiceScreen(s: Session, fromRequest: String?, fromInquiry: String?, bac
             )
         }
     }) { padding ->
-        PageColumn(padding) {
-            if (start == null) CustomerPanel(customer, s.db) else Panel {
+        PageColumn(padding, wide = true) {
+            Sides({ if (start == null) CustomerPanel(customer, s.db) else Panel {
                 Item(known?.name ?: "Unknown customer", "${s.db.product(start)}\n${start.details}".trim(), leading = { Avatar(known?.name ?: "?") })
             }
             if (s.can(Action.INVOICE_ANYONE) || (start == null && open.isNotEmpty())) Panel("Work done by") {
@@ -218,6 +218,7 @@ fun NewInvoiceScreen(s: Session, fromRequest: String?, fromInquiry: String?, bac
                     Switch(underAmc, { underAmc = it })
                 }
             }
+            }, {
             Panel("Items") {
                 lines.forEachIndexed { index, l -> LineRow(s.db, l) { lines.removeAt(index) } }
                 if (lines.isNotEmpty()) {
@@ -234,6 +235,7 @@ fun NewInvoiceScreen(s: Session, fromRequest: String?, fromInquiry: String?, bac
                 }
                 Field("Notes (optional)", notes, { notes = it }, lines = 2)
             }
+            })
         }
     }
     if (adding) LineDialog(s.db, lines, technician?.id, underAmc, { adding = false }) { lines += it; adding = false }

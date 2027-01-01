@@ -149,13 +149,14 @@ fun paise(text: String): Long? = try {
     null
 }
 
-private fun Context.open(intent: Intent) = try {
+private fun Context.open(intent: Intent, otherwise: String = "No app on this phone can open that") = try {
     startActivity(intent)
 } catch (e: ActivityNotFoundException) {
-    Toast.makeText(this, "No app on this phone can open that", Toast.LENGTH_SHORT).show()
+    Toast.makeText(this, otherwise, Toast.LENGTH_LONG).show()
 }
 
-fun Context.dial(phone: String) = open(Intent(Intent.ACTION_DIAL, Uri.fromParts("tel", phone, null)))
+/** Many tablets cannot call, so the number is shown there instead. */
+fun Context.dial(phone: String) = open(Intent(Intent.ACTION_DIAL, Uri.fromParts("tel", phone, null)), "Calls are not possible here. The number is $phone")
 fun Context.openLink(url: String) = open(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
 
 /** For GitHub's settings pages, which the GitHub app would otherwise catch although it cannot show them. */
@@ -204,41 +205,51 @@ fun Page(
     fab: @Composable () -> Unit = {}, bottom: (@Composable ColumnScope.() -> Unit)? = null, content: @Composable (PaddingValues) -> Unit,
 ) = Scaffold(
     topBar = {
+        // On a tablet the menu carries the colour, and pages have a plain header with their add button in it.
+        val desk = LocalDesk.current != null
+        val arrow = onBack != null && !LocalNoBack.current
         Row(
-            Modifier.fillMaxWidth().background(HeaderBrush).statusBarsPadding().heightIn(min = 64.dp).padding(start = if (onBack == null) 20.dp else 4.dp, end = 8.dp),
+            (if (desk) Modifier.fillMaxWidth().heightIn(min = 72.dp) else Modifier.fillMaxWidth().background(HeaderBrush).statusBarsPadding().heightIn(min = 64.dp))
+                .padding(start = if (arrow) 4.dp else 20.dp, end = if (desk) 16.dp else 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            CompositionLocalProvider(LocalContentColor provides OnHeader) {
-                if (onBack != null) IconButton(onBack) { Ic(R.drawable.ic_arrow_back, label = "Back") }
+            CompositionLocalProvider(LocalContentColor provides if (desk) MaterialTheme.colorScheme.onBackground else OnHeader) {
+                if (arrow) IconButton(onBack!!) { Ic(R.drawable.ic_arrow_back, label = "Back") }
                 Column(Modifier.weight(1f).padding(vertical = 8.dp)) {
                     Text(title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    if (subtitle != null) Text(subtitle, style = MaterialTheme.typography.bodySmall, color = OnHeaderSoft)
+                    if (subtitle != null) Text(subtitle, style = MaterialTheme.typography.bodySmall, color = if (desk) MaterialTheme.colorScheme.onSurfaceVariant else OnHeaderSoft)
                 }
                 actions()
+                if (desk) fab()
             }
         }
     },
     bottomBar = {
         if (bottom != null) Surface(color = MaterialTheme.colorScheme.surfaceContainerLowest, shadowElevation = 8.dp) {
-            Column(Modifier.fillMaxWidth().imePadding().padding(16.dp, 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp), content = bottom)
+            Column(Modifier.fillMaxWidth().imePadding().then(if (LocalDesk.current != null) Modifier.atMost(FORM_WIDTH) else Modifier).padding(16.dp, 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp), content = bottom)
         }
     },
-    floatingActionButton = fab,
+    floatingActionButton = { if (LocalDesk.current == null) fab() },
     contentWindowInsets = WindowInsets(0),
     content = content,
 )
 
-/** A scrolling column of panels, for forms and details. */
+private val FORM_WIDTH = 1120.dp
+private val PAGE_WIDTH = 800.dp
+
+/** A scrolling column of panels, for forms and details. [wide] is for forms in two [Sides]. */
 @Composable
-fun PageColumn(padding: PaddingValues, content: @Composable ColumnScope.() -> Unit) = Column(
-    Modifier.padding(padding).consumeWindowInsets(padding).imePadding().fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
+fun PageColumn(padding: PaddingValues, wide: Boolean = false, content: @Composable ColumnScope.() -> Unit) = Column(
+    Modifier.padding(padding).consumeWindowInsets(padding).imePadding().fillMaxSize().verticalScroll(rememberScrollState())
+        .then(if (LocalDesk.current != null) Modifier.atMost(if (wide) FORM_WIDTH else PAGE_WIDTH).padding(16.dp, 4.dp, 16.dp, 24.dp) else Modifier.padding(16.dp)),
     verticalArrangement = Arrangement.spacedBy(12.dp), content = content,
 )
 
 /** A scrolling list of cards. Leaves room for the add button. */
 @Composable
 fun PageList(padding: PaddingValues, content: LazyListScope.() -> Unit) = LazyColumn(
-    Modifier.padding(padding).fillMaxSize(), contentPadding = PaddingValues(16.dp, 16.dp, 16.dp, 96.dp),
+    Modifier.padding(padding).then(if (LocalDesk.current != null) Modifier.atMost(PAGE_WIDTH).fillMaxHeight() else Modifier.fillMaxSize()),
+    contentPadding = PaddingValues(16.dp, if (LocalDesk.current != null) 4.dp else 16.dp, 16.dp, if (LocalDesk.current != null) 24.dp else 96.dp),
     verticalArrangement = Arrangement.spacedBy(10.dp), content = content,
 )
 
@@ -330,19 +341,20 @@ fun DateRange(from: LocalDate, to: LocalDate, onChange: (LocalDate, LocalDate) -
 /** The main action of a page. While something is missing it says what, instead of only being grey. */
 @Composable
 fun SaveButton(text: String, s: Session, missing: String? = null, onClick: () -> Unit) {
-    if (missing != null) Hint(missing)
-    Button(onClick, Modifier.fillMaxWidth().heightIn(min = 52.dp), enabled = missing == null && !s.busy, shape = RoundedCornerShape(16.dp)) {
+    @Composable
+    fun button(modifier: Modifier) = Button(onClick, modifier.heightIn(min = 52.dp), enabled = missing == null && !s.busy, shape = RoundedCornerShape(16.dp)) {
         if (s.busy) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp) else Text(text, style = MaterialTheme.typography.titleMedium)
     }
+    if (LocalDesk.current != null) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+        Hint(missing ?: "", Modifier.weight(1f)); button(Modifier.widthIn(min = 260.dp))
+    } else { if (missing != null) Hint(missing); button(Modifier.fillMaxWidth()) }
 }
 
 @Composable
-fun AddButton(text: String, onClick: () -> Unit) = ExtendedFloatingActionButton(
-    onClick, containerColor = MaterialTheme.colorScheme.primary, contentColor = MaterialTheme.colorScheme.onPrimary,
-) {
-    Ic(R.drawable.ic_add)
-    Spacer(Modifier.width(8.dp))
-    Text(text)
+fun AddButton(text: String, onClick: () -> Unit) {
+    val content: @Composable RowScope.() -> Unit = { Ic(R.drawable.ic_add, if (LocalDesk.current != null) 20.dp else 24.dp); Spacer(Modifier.width(8.dp)); Text(text) }
+    if (LocalDesk.current != null) Button(onClick, Modifier.height(44.dp), contentPadding = PaddingValues(start = 12.dp, end = 16.dp), content = content)
+    else ExtendedFloatingActionButton(onClick, containerColor = MaterialTheme.colorScheme.primary, contentColor = MaterialTheme.colorScheme.onPrimary, content = content)
 }
 
 /** Asks before something that is awkward to undo. */
