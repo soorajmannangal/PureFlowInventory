@@ -53,6 +53,12 @@ Needs JDK 17 or newer and the Android SDK.
 
     ./gradlew :core:test :app:testDebugUnitTest :app:assembleDebug
 
+The app comes in two builds from the same code. `release` is published on GitHub and updates itself. `play` is for Google Play: it cannot install updates, shares the Play link, and has version codes 1000 above the GitHub ones so that it can replace a GitHub install. Play must sign it with the same key (Play Console, Play app signing, *Change key*), or phones refuse to switch and have to reinstall. Build the file to upload with
+
+    tools/play-bundle.sh path/to/folder
+
+Play refuses a version code it has seen before, so raise `versionCode` in `app/build.gradle.kts` for each upload.
+
 Never commit `keystore.properties`, the keystore, GitHub keys or business data: this repository is public.
 
 ## Reset

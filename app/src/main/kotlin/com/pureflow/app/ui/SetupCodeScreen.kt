@@ -21,6 +21,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.google.zxing.BarcodeFormat
 import com.google.zxing.qrcode.QRCodeWriter
+import com.pureflow.app.FROM_PLAY
+import com.pureflow.app.PlayStore
 import com.pureflow.app.R
 import com.pureflow.core.*
 
@@ -35,7 +37,7 @@ const val NEW_KEY_PAGE = "https://github.com/settings/personal-access-tokens/new
 private enum class Way(val label: String) { SEND("Send to them"), SCAN("They are here") }
 
 /** The message for one person. Whoever has a password already has the app, and keeps that password. */
-fun setupMessage(u: User, code: String): String =
+fun setupMessage(u: User, code: String, appLink: String = PlayStore.appLink()): String =
     if (u.password != null) """
         |Hello ${u.name}, PureFlow has a new setup code for your phone.
         |
@@ -51,7 +53,7 @@ fun setupMessage(u: User, code: String): String =
     else """
         |Hello ${u.name}, here is your PureFlow setup.
         |
-        |1. Install the app: $DOWNLOAD_LINK
+        |1. Install the app: $appLink
         |2. Copy this whole message.
         |3. Open PureFlow and tap "Paste setup code".
         |4. Choose your own password.
@@ -83,6 +85,7 @@ fun SetupCodeScreen(s: Session, username: String, back: () -> Unit) {
             val code = remember(ownKey, key, u) { if (ownKey && key.isBlank()) null else s.setupCode(u, key.trim().takeIf { ownKey }) }
             if (way == Way.SEND) Panel("Send the setup message") {
                 val known = u.password != null
+                if (FROM_PLAY && !known) Hint("The app link opens only for invited Gmail addresses. Give theirs to PureFlow support first.")
                 Step(1, "Tap the button and choose WhatsApp or SMS", if (known) "The message has the steps and their code." else "The message has the app link and their code.")
                 Step(2, if (known) "They copy the message and follow its steps" else "They install PureFlow and copy the message", "")
                 if (known) Step(3, "They sign in with their usual password", "For a new phone, share the app with them first.", "Share app", s.shareApp)

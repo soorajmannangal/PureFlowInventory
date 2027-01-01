@@ -99,6 +99,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     /** [asked] is true when the user tapped the button, and so expects an answer either way. */
     fun checkForUpdate(asked: Boolean = false) {
+        if (FROM_PLAY) return
         if (update?.percent != null) return
         if (asked) updateNote = "Checking for updates"
         viewModelScope.launch {
@@ -134,7 +135,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private fun installedCode() =
-        PackageInfoCompat.getLongVersionCode(app.packageManager.getPackageInfo(app.packageName, 0)).toInt()
+        PlayStore.commonCode(PackageInfoCompat.getLongVersionCode(app.packageManager.getPackageInfo(app.packageName, 0)))
 
     private fun watch(e: SyncEngine) {
         engine = e
